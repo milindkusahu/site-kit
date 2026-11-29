@@ -20,6 +20,7 @@ function checkDepth(ctx, rel, b) {
   const comps = arr(b.competitors);
   if (comps.length < 3) ctx.fail("briefs", rel, `${comps.length} competitors, at least 3 needed.`);
   for (const c of comps) if (!isUrl(c.url) || typeof c.wordCount !== "number") ctx.fail("briefs", rel, "Each competitor needs url and wordCount.");
+  for (const c of comps) if (c.wordCount <= 0) ctx.fail("briefs", rel, `${c.url} has no words (wordCount ${c.wordCount}). Read the page, or use the next result you can read.`);
   const floor = Math.round(median(comps.map((c) => c.wordCount)) * 0.9);
   if (typeof b.minWords !== "number" || b.minWords < floor) ctx.fail("briefs", rel, `minWords ${b.minWords} is below 90% of the median competitor (${floor}).`);
 }
