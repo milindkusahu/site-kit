@@ -18,7 +18,9 @@ const rel = (p) => path.relative(root, p).split(path.sep).join("/");
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 const report = (file, text, index, message) => problems.push(`${rel(file)}:${lineOf(text, index)}  ${message}`);
 
-const sourceFiles = config.sourceDirs.flatMap((d) => walk(path.join(root, d))).filter((f) => /\.(tsx?|jsx?|mjs|astro|css|mdx?|json|html)$/.test(f));
+const ignored = config.ignoreDirs.map((d) => `${d.replace(/\/+$/, "")}/`);
+const isIgnored = (f) => ignored.some((d) => rel(f).startsWith(d));
+const sourceFiles = config.sourceDirs.flatMap((d) => walk(path.join(root, d))).filter((f) => /\.(tsx?|jsx?|mjs|astro|css|mdx?|json|html)$/.test(f) && !isIgnored(f));
 const tokensFile = path.join(root, config.tokensFile);
 const tokensText = readFileSync(tokensFile, "utf8");
 const definedTokens = new Set([...tokensText.matchAll(/(--color-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));

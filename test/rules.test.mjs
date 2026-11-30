@@ -49,3 +49,41 @@ describe("site-kit rules: paragraph length", () => {
     expect(run.stderr).toContain("Paragraph has 40 words (max 30)");
   });
 });
+
+describe("site-kit rules: ignoreDirs", () => {
+  function vendored(config) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "rules-ignore-"));
+    mkdirSync(path.join(dir, "src", "styles"), { recursive: true });
+    mkdirSync(path.join(dir, "src", "lib", "engine"), { recursive: true });
+    writeFileSync(path.join(dir, "site-kit.config.json"), JSON.stringify(config));
+    writeFileSync(path.join(dir, "src", "styles", "tokens.css"), ":root { --color-fg: currentColor; }\n");
+    writeFileSync(path.join(dir, "src", "lib", "engine", "frames.ts"), 'export const FRAME = "— x —";\n');
+    writeFileSync(path.join(dir, "src", "lib", "page.ts"), 'export const ok = "fine";\n');
+    return spawnSync(process.execPath, [cli, "rules"], { cwd: dir, encoding: "utf8" });
+  }
+
+  it("checks a vendored folder by default", () => {
+    const run = vendored({});
+    expect(run.stderr).toContain("src/lib/engine/frames.ts:1  Em dash");
+    expect(run.status).not.toBe(0);
+  });
+
+  it("skips a folder listed in ignoreDirs, with or without a trailing slash", () => {
+    expect(vendored({ ignoreDirs: ["src/lib/engine"] }).status).toBe(0);
+    expect(vendored({ ignoreDirs: ["src/lib/engine/"] }).status).toBe(0);
+  });
+
+  it("does not skip a sibling whose name only starts the same", () => {
+    expect(vendored({ ignoreDirs: ["src/lib/eng"] }).status).not.toBe(0);
+  });
+
+  it("still checks files outside the ignored folder", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "rules-ignore-out-"));
+    mkdirSync(path.join(dir, "src", "styles"), { recursive: true });
+    writeFileSync(path.join(dir, "site-kit.config.json"), JSON.stringify({ ignoreDirs: ["src/lib/engine"] }));
+    writeFileSync(path.join(dir, "src", "styles", "tokens.css"), ":root { --color-fg: currentColor; }\n");
+    writeFileSync(path.join(dir, "src", "page.ts"), 'export const t = "a — b";\n');
+    const run = spawnSync(process.execPath, [cli, "rules"], { cwd: dir, encoding: "utf8" });
+    expect(run.stderr).toContain("src/page.ts:1  Em dash");
+  });
+});

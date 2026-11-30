@@ -5,6 +5,7 @@ export const DEFAULTS = {
   siteFile: "src/lib/site.ts",
   tokensFile: "src/styles/tokens.css",
   sourceDirs: ["src", "content"],
+  ignoreDirs: [],
   contentDirs: ["content", "src/content"],
   chromeDirs: [],
   maxLedeWords: 55,
