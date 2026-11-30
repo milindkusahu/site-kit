@@ -43,7 +43,10 @@ function absolute(main, origin) {
 
 function simplify(main, url, origin, toolNote) {
   const note = toolNote.replace("{url}", `<a href="${url}">${url}</a>`);
-  for (const tool of main.querySelectorAll("[data-tool]")) tool.replaceWith(`<p>${note}</p>`);
+  main.querySelectorAll("[data-tool]").forEach((tool, i) => {
+    if (i === 0) tool.replaceWith(`<p>${note}</p>`);
+    else tool.remove();
+  });
   for (const node of main.querySelectorAll(DROP)) node.remove();
   for (const button of main.querySelectorAll("button")) button.replaceWith(button.innerHTML);
   absolute(main, origin);

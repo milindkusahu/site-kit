@@ -42,6 +42,15 @@ describe("site-kit markdown", () => {
     expect(tool).not.toContain("Go");
   });
 
+  it("writes the tool note once when a page has several tool regions", () => {
+    page("two/index.html", { canonical: "https://x.example/two/", main: '<main><h1>Two</h1><div data-tool><input></div><p>Between</p><div data-tool><button>Copy</button></div></main>' });
+    writeMarkdownTwins(dir, { toolNote: "Use it at {url}." });
+    const two = read("two/index.md");
+    expect(two.split("Use it at").length - 1).toBe(1);
+    expect(two).toContain("Between");
+    expect(two).not.toContain("Copy");
+  });
+
   it("gives the 404 copy links to the sitemap and llms.txt", () => {
     writeMarkdownTwins(dir);
     const missing = read("404.md");
