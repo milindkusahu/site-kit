@@ -2,6 +2,7 @@ import { checkBriefs } from "./briefs.mjs";
 import { checkConsolidated, checkDesignDecisions, checkReferences } from "./design.mjs";
 import { checkAiAnswers, checkCompetitors, checkInventory } from "./research.mjs";
 import { checkSilo } from "./silo.mjs";
+import { checkStrayResearch } from "./stray.mjs";
 import { createContext, tickedStages } from "./util.mjs";
 
 export const STAGES = ["research", "silo plan", "design references", "design directions", "design consolidated", "page briefs"];
@@ -14,6 +15,7 @@ export function runPlanChecks(root) {
   const inventory = checkInventory(ctx, on("research"));
   const competitors = checkCompetitors(ctx, on("research"));
   checkAiAnswers(ctx, on("research"));
+  checkStrayResearch(ctx, inventory);
   const silo = checkSilo(ctx, on("silo plan"), inventory, competitors);
   checkReferences(ctx, on("design references"));
   checkDesignDecisions(ctx, on("design directions"));
