@@ -62,7 +62,7 @@ export function authorNode(site: SiteConfig): JsonLdNode {
     name: site.author.name,
     jobTitle: site.author.jobTitle,
     description: site.author.bio,
-    url: absoluteUrl(site.origin, "/about/"),
+    url: absoluteUrl(site.origin, site.author.profilePath ?? "/about/"),
     worksFor: { "@id": nodeIds(site).organization },
     ...(site.author.sameAs.length > 0 ? { sameAs: site.author.sameAs } : {}),
   };

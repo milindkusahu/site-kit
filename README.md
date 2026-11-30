@@ -55,6 +55,8 @@ A `docs/design/references.json` with `"version": 2` adds the craft rules to `sit
 
 `site-kit plan` fails a research JSON under `research/` or `docs/research/` whose `seeds` match no keyword in `docs/research/inventory.json` (1.19.0+): it is another site's research copied in. A seed matches when all its words are in one inventory keyword.
 
+`SITE.author.profilePath` (1.20.0+), such as `"/authors/jane-doe/"`, points the Person node's `url` at the author's own page. Without it the url stays `/about/`, and the `@id` is always `/about/#author`.
+
 The headers include `Link: </llms.txt>; rel="describedby", </sitemap.xml>; rel="sitemap"` on every path, so the site must serve both files (a Next.js site needs its own `/llms.txt` route, e.g. from `seo.llmsTxt()`). A site that doesn't sets `"agentLinks": false` in `site-kit.config.json`, or passes `{ agentLinks: false }` to `securityHeaders()`.
 
 `SITE.whenToUse` (1.14.0+), a list of short jobs the site is right for, adds a "When to use" section to `llms.txt` above the page list. The manifest has `"id": "/"`.

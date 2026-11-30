@@ -4,6 +4,7 @@ export type AuthorConfig = {
     readonly jobTitle: string;
     readonly bio: string;
     readonly sameAs: readonly string[];
+    readonly profilePath?: string;
 };
 export type SiteConfig = {
     readonly name: string;
