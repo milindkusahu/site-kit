@@ -87,3 +87,20 @@ describe("site-kit rules: ignoreDirs", () => {
     expect(run.stderr).toContain("src/page.ts:1  Em dash");
   });
 });
+
+describe("site-kit rules: overscroll-behavior", () => {
+  const css = (text) => project({ "src/styles/sheet.css": text });
+
+  it("allows contain on an open modal dialog and its backdrop, nested or not", () => {
+    const run = css(".fg {\n  .sheet:modal {\n    padding: 0;\n    overscroll-behavior: contain;\n  }\n  .sheet::backdrop {\n    overflow: hidden;\n    overscroll-behavior: contain;\n  }\n}\ndialog:modal { overscroll-behavior: contain; }\n");
+    expect(run.stdout + run.stderr).not.toContain("overscroll");
+    expect(run.status).toBe(0);
+  });
+
+  it("still fails contain anywhere else, including after a modal rule", () => {
+    const run = css("dialog:modal { overscroll-behavior: contain; }\n.list { max-height: 50vh; overscroll-behavior-y: contain; }\n");
+    expect(run.status).not.toBe(0);
+    expect(run.stdout + run.stderr).toContain("sheet.css:2");
+  });
+});
+

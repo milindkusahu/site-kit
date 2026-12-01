@@ -25,6 +25,14 @@ const tokensFile = path.join(root, config.tokensFile);
 const tokensText = readFileSync(tokensFile, "utf8");
 const definedTokens = new Set([...tokensText.matchAll(/(--color-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
 
+function selectorBefore(text, index) {
+  const open = text.lastIndexOf("{", index);
+  const start = Math.max(text.lastIndexOf("}", open), text.lastIndexOf("{", open - 1), text.lastIndexOf(";", open)) + 1;
+  return text.slice(start, open);
+}
+
+const onModalDialog = (text, index) => /:modal\b|::backdrop\b/.test(selectorBefore(text, index));
+
 const EM_DASH = "—";
 const hexColor = /(?<![\w&-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\w-])/g;
 const fnColor = /\b(?:rgb|hsl|oklch|oklab|lab|lch)a?\(\s*(?!0\s*,\s*0\s*,\s*0\s*[,/)])/g;
@@ -58,7 +66,8 @@ for (const file of sourceFiles) {
   }
 
   for (const m of text.matchAll(/overscroll-behavior(?:-[a-z]+)?\s*:\s*contain/gi)) {
-    report(file, text, m.index, "overscroll-behavior: contain traps the mouse wheel. Remove it.");
+    if (onModalDialog(text, m.index)) continue;
+    report(file, text, m.index, "overscroll-behavior: contain traps the mouse wheel. Use it only on an open modal dialog (a selector with :modal or ::backdrop), where the page behind is inert.");
   }
 
   if (file !== tokensFile && /\.(css|tsx|jsx|astro)$/.test(r)) {
