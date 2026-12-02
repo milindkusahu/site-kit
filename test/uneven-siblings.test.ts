@@ -78,4 +78,23 @@ describe("unevenSiblings", () => {
     await render(`<section style="display:flex;flex-direction:column"><div>${block(300)}</div><div>${block(824)}</div></section>`);
     expect(await unevenSiblings(page)).toEqual([]);
   });
+
+  it("compares only columns at least 160 px and a quarter of the row wide, so controls, avatars and icons beside text pass", async () => {
+    await render(`<div style="display:flex;gap:12px;width:1000px"><div style="flex:1">${block(76)}</div><button style="width:120px;height:44px">Go</button></div>`);
+    expect(await unevenSiblings(page)).toEqual([]);
+    await render(`<aside style="display:flex;gap:16px;width:800px"><span style="width:40px;height:40px;display:block">A</span><div style="flex:1">${block(136)}</div></aside>`);
+    expect(await unevenSiblings(page)).toEqual([]);
+    await render(`<div style="display:flex;gap:12px;width:1296px"><div style="width:992px">${block(48)}</div><label style="width:240px;display:block">${block(120)}</label></div>`);
+    expect(await unevenSiblings(page)).toEqual([]);
+  });
+
+  it("fails a 2fr 3fr row of two figures whose images differ in height", async () => {
+    await render(`<div style="display:grid;grid-template-columns:2fr 3fr;gap:24px;width:1200px"><figure style="margin:0">${block(300)}</figure><figure style="margin:0">${block(824)}</figure></div>`);
+    expect(await unevenSiblings(page)).toHaveLength(1);
+  });
+
+  it("skips a sticky sidebar beside the article", async () => {
+    await render(`<div style="display:grid;grid-template-columns:2fr 1fr;gap:24px;width:1200px"><article>${block(1066)}</article><aside style="position:sticky;top:0">${block(350)}</aside></div>`);
+    expect(await unevenSiblings(page)).toEqual([]);
+  });
 });

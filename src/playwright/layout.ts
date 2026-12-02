@@ -10,12 +10,14 @@ export type UnevenRow = {
 };
 
 const MIN_COLUMN_PX = 40;
+const MIN_COLUMN_WIDTH_PX = 160;
+const MIN_COLUMN_SHARE = 0.25;
 const SAME_ROW_PX = 2;
 const DEFAULT_TOLERANCE_PX = 8;
 
 export async function unevenSiblings(page: Page, { tolerance = DEFAULT_TOLERANCE_PX }: UnevenOptions = {}): Promise<UnevenRow[]> {
   return page.evaluate(
-    ({ tolerance: allowed, minColumn, sameRow }) => {
+    ({ tolerance: allowed, minColumn, minWidth, minShare, sameRow }) => {
       const describe = (el: Element): string => {
         const id = el.id ? `#${el.id}` : "";
         const classes = Array.from(el.classList).slice(0, 2).map((c) => `.${c}`).join("");
@@ -30,7 +32,7 @@ export async function unevenSiblings(page: Page, { tolerance = DEFAULT_TOLERANCE
       const shown = (el: Element): boolean => {
         const style = getComputedStyle(el);
         const rect = el.getBoundingClientRect();
-        const placed = style.position !== "absolute" && style.position !== "fixed";
+        const placed = style.position !== "absolute" && style.position !== "fixed" && style.position !== "sticky";
         return placed && style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
       };
       const replaced = new Set(["img", "svg", "video", "canvas", "iframe", "picture", "object", "embed"]);
@@ -61,7 +63,8 @@ export async function unevenSiblings(page: Page, { tolerance = DEFAULT_TOLERANCE
       const problems: { selector: string; heights: number[] }[] = [];
       for (const el of Array.from(document.body.querySelectorAll("*"))) {
         if (exempt(el) || !isRow(getComputedStyle(el)) || !shown(el)) continue;
-        const columns = Array.from(el.children).filter((c) => shown(c) && c.getBoundingClientRect().height >= minColumn);
+        const narrowest = Math.max(minWidth, el.getBoundingClientRect().width * minShare);
+        const columns = Array.from(el.children).filter((c) => shown(c) && c.getBoundingClientRect().height >= minColumn && c.getBoundingClientRect().width >= narrowest);
         for (const row of rowsOf(columns)) {
           if (row.length < 2 || !sideBySide(row)) continue;
           const heights = row.map((c) => Math.round(contentHeight(c)));
@@ -70,6 +73,6 @@ export async function unevenSiblings(page: Page, { tolerance = DEFAULT_TOLERANCE
       }
       return problems;
     },
-    { tolerance, minColumn: MIN_COLUMN_PX, sameRow: SAME_ROW_PX },
+    { tolerance, minColumn: MIN_COLUMN_PX, minWidth: MIN_COLUMN_WIDTH_PX, minShare: MIN_COLUMN_SHARE, sameRow: SAME_ROW_PX },
   );
 }
