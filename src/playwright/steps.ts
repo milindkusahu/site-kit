@@ -31,7 +31,7 @@ export async function runStep(page: Page, step: Step): Promise<void> {
   } else if ("fill" in step) {
     await page.getByLabel(step.fill.label, { exact: true }).fill(step.fill.value);
   } else if ("expectText" in step) {
-    await expect(page.getByText(step.expectText).first()).toBeVisible();
+    await expect(page.getByText(step.expectText).filter({ visible: true }).first()).toBeVisible();
   } else if ("expectNoText" in step) {
     await expect(page.getByText(step.expectNoText)).toHaveCount(0);
   } else {
