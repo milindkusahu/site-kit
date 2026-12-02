@@ -51,6 +51,8 @@ Sitemap indexes (1.13.0+): when `/sitemap.xml` is a `<sitemapindex>`, `site-kit 
 
 `spacingScale` (1.6.0+, off by default) makes `site-kit rules` fail any literal `margin`, `padding` or `gap` length in CSS and Astro files, the tokens file included (1.11.0+: before that a site whose styles all lived in the tokens file passed unchecked; defining `--space-*` and other custom properties there is fine). Spacing uses `var(--space-N)` from the tokens file; `0`, `auto`, percentages and 1 or 2 px hairlines are allowed. Each `--space-` token used must be defined in the tokens file.
 
+`icon` and `icon16` (1.25.0+, optional): paths to the site's own mark as SVG, such as `"icon": "src/assets/brand/mark.svg"`. `site-kit assets` then draws `favicon.svg`, every PNG icon and the share card's logo from it instead of the name's initial, and pads the maskable icon with `themeColor`. `icon16` is a separate pixel-snapped cut for `icons/favicon-16.png` (new in 1.25.0 for every site); without it the 16 px icon comes from `icon`. The share card is one flat `backgroundColor`, with no gradient.
+
 A `docs/design/references.json` with `"version": 2` adds the craft rules to `site-kit plan`: 6+ references not marked `competitor: true`, 2+ from a curated gallery (`source: "gallery"`), a `craft` note on each for `type`, `spacing` and `icons`, and a `measured` file for live ones. Once design directions are ticked, `docs/design/critique.json` must score each direction 4+ on type, spacing, clutter, icons, hierarchy and originality, with a passing design audit.
 
 `site-kit plan` fails a brief with a competitor of 0 words (1.18.0+): that page was never read, so it can't count towards the three or the median.

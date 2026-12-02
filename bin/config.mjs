@@ -19,6 +19,8 @@ export const DEFAULTS = {
   headersFile: null,
   analytics: false,
   spacingScale: false,
+  icon: null,
+  icon16: null,
 };
 
 export function loadConfig(root = process.cwd()) {
