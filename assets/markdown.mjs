@@ -5,7 +5,7 @@ import { parse } from "node-html-parser";
 
 export const DEFAULT_TOOL_NOTE = "This page has an interactive tool that runs in the browser. Open {url} in a browser to use it.";
 const DEFAULT_SKIP = ["offline"];
-const DROP = "script, style, noscript, svg, template, dialog, canvas, input, select, textarea, [aria-hidden=true]";
+const DROP = "script, style, noscript, svg, template, dialog, canvas, input, select, textarea, [aria-hidden=true], [data-markdown=skip]";
 const converter = new NodeHtmlMarkdown({ bulletMarker: "-", maxConsecutiveNewlines: 2 });
 
 function pagesIn(dir, skip) {

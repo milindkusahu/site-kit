@@ -51,6 +51,16 @@ describe("site-kit markdown", () => {
     expect(two).not.toContain("Copy");
   });
 
+  it("leaves out elements marked data-markdown=skip, such as the dark twin of a figure", () => {
+    page("fig/index.html", { canonical: "https://x.example/fig/", main: '<main><h1>Fig</h1><figure><img src="/a-light.png" alt="Light shot"></figure><figure class="ti-dark" data-markdown="skip"><img src="/a-dark.png" alt="Dark shot"><figcaption>Dark caption</figcaption></figure></main>' });
+    writeMarkdownTwins(dir);
+    const fig = read("fig/index.md");
+    expect(fig.match(/!\[/g)).toHaveLength(1);
+    expect(fig).toContain("a-light.png");
+    expect(fig).not.toContain("a-dark.png");
+    expect(fig).not.toContain("Dark caption");
+  });
+
   it("gives the 404 copy links to the sitemap and llms.txt", () => {
     writeMarkdownTwins(dir);
     const missing = read("404.md");
