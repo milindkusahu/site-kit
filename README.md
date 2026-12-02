@@ -11,7 +11,7 @@ The code every Next.js and Astro site of mine shares, kept in one place. Fix a b
 | Security headers | `@milindkusahu/site-kit/headers` | CSP, HSTS, nosniff, referrer and permissions policy (no COOP: WebKit warns on every navigation without COEP, 1.9.1). Ads and analytics open only what they need |
 | ESLint | `@milindkusahu/site-kit/eslint/shared` | The no-comments, no-barrel and boundaries rules, timer bans, banned UI libraries, complexity limits |
 | Image input | `@milindkusahu/site-kit/image/{open,heic,header,formats,problems,zip,download,batch}` | Open a picked file upright, HEIC fallback, refuse huge files from the header, reader-friendly errors, ZIP writer, download, one-at-a-time batch runner (see below) |
-| Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
+| Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures,layout}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, `playwright/layout` (1.24.0+: `unevenSiblings(page, { tolerance })`, below), and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
 | Audit | `@milindkusahu/site-kit/audit` | The crawler behind `site-kit audit` |
 | Markdown Worker | `dist/agent/worker.js`, `site-kit markdown` | Serves a Markdown copy of each page to agents that ask for it (see below) |
 | CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `audit`, `cwv`, `ui`, `assets`, `markdown`, `redirects`, `indexnow`, `headers` |
@@ -115,6 +115,10 @@ const verification = verificationMeta({ google: tracking.googleVerification, bin
 `redactParams` (1.10.0+; Tag Manager too from 1.15.0) removes the named query parameters, and the hash, from the `page_location` and same-site `page_referrer` that every Google tag on the page records. It sets them with `gtag("set")` before any tag loads: the Google tag's own page_view ignores values passed to `config`, so before 1.15.0 the redaction didn't reach a live property's hits. Use it for parameters that carry what a visitor typed, such as a share link's `?t=`: without it, GA4 sends the full URL, so the text reaches Google on every page_view and event, and on the next page as the referrer. Other parameters (`utm_*` included) are kept.
 
 **Which ID:** GA4's setup now hands out a Google tag with a `GTM-…` ID ("Install manually", `gtm.js?id=GTM-…`). Put it in `PUBLIC_GTM_ID` as it is; there is no need to look up the `G-…` measurement ID. Redaction, consent and `gtag("event", …)` calls all work through it (checked on a live property 2026-11-28).
+
+## Uneven columns (1.24.0+)
+
+`import { unevenSiblings } from "@milindkusahu/site-kit/playwright/layout";` then `expect(await unevenSiblings(page)).toEqual([]);` after `page.goto(...)` at 1440 px. It returns `{ selector, heights }[]` for every grid or row-direction flex container whose side-by-side columns (same top within 2 px, each at least 40 px tall) hold content that differs in height by more than `tolerance` (default 8 px). Grid items stretch, so it measures what is inside each column, and a stretched empty column counts as short. It skips containers inside `nav`, `header` and `footer`, hidden and absolutely positioned children, columns shorter than 40 px (chip and pill rows) and columns stacked on a phone. Mark an intentional gap with `data-uneven-ok` on the container or any ancestor.
 
 ## Markdown for agents
 
