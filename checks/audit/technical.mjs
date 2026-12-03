@@ -53,8 +53,21 @@ export function checkHead(ctx, page) {
   if (!meta(root, 'meta[property="og:image"]')) ctx.fail("tech/og", url, "No og:image.");
   if (!meta(root, 'meta[name="twitter:card"]')) ctx.fail("tech/og", url, "No twitter:card.");
   if (!root.querySelector('link[rel="manifest"]')) ctx.fail("tech/pwa", url, "No web app manifest link.");
-  if (!root.querySelector('link[rel~="icon"]')) ctx.fail("tech/favicon", url, "No favicon link.");
+  checkFaviconLinks(ctx, page);
   return canonical;
+}
+
+export function checkFaviconLinks(ctx, { root, url }) {
+  if (!root.querySelector('link[rel~="icon"]')) return ctx.fail("tech/favicon", url, "No favicon link.");
+  if (!root.querySelector('link[rel~="icon"][sizes="96x96"]')) ctx.fail("tech/favicon", url, 'No 96x96 PNG favicon link (Google Search shows favicons at multiples of 48 px). Link /icons/favicon-96.png, which `site-kit assets` writes.');
+  if (!meta(root, 'meta[name="apple-mobile-web-app-title"]')) ctx.fail("tech/favicon", url, "No apple-mobile-web-app-title meta (the name under the icon on an iPhone home screen).");
+  return undefined;
+}
+
+export async function checkFaviconIco(ctx) {
+  const res = await fetchRaw(new URL("/favicon.ico", ctx.base).href);
+  const { type } = res;
+  if (res.status !== 200 || !/image\//.test(type)) ctx.fail("tech/favicon", "/favicon.ico", `/favicon.ico returned ${res.status} ${type}. Browsers and crawlers request it without a link; \`site-kit assets\` writes public/favicon.ico.`);
 }
 
 export function checkStructuredData(ctx, page) {

@@ -7,7 +7,7 @@ import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, check
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
 import { checkSimilarity } from "./similarity.mjs";
-import { checkAgentReadiness, checkHead, checkHreflang, checkManifest, checkQueryCanonical, checkRobots, checkSoft404, checkStructuredData, loadSitemap } from "./technical.mjs";
+import { checkAgentReadiness, checkFaviconIco, checkHead, checkHreflang, checkManifest, checkQueryCanonical, checkRobots, checkSoft404, checkStructuredData, loadSitemap } from "./technical.mjs";
 
 export const CONTENT_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub"]);
 const MAX_PAGES = 1000;
@@ -161,6 +161,7 @@ export async function runAudit(base, options = {}) {
   await checkSoft404(ctx);
   await checkRobots(ctx);
   await checkManifest(ctx);
+  await checkFaviconIco(ctx);
   await checkSecurityHeaders(ctx);
   if (ctx.launch) {
     await checkLaunchFiles(ctx, pages);

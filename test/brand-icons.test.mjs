@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { brandImages, ogSvg } from "../assets/icons.mjs";
+import { brandImages, icoFile, ogSvg } from "../assets/icons.mjs";
 
 const SITE = { name: "Example", domain: "example.com", description: "A short description of the example site.", themeColor: "#112233", backgroundColor: "#112233" };
 const RED = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" fill="#ff0000"/></svg>`;
@@ -43,5 +43,24 @@ describe("site-kit brand images", () => {
   it("paints the share card in one flat colour, with no gradient", () => {
     expect(ogSvg(SITE)).not.toMatch(/Gradient/);
     expect(ogSvg(SITE)).toContain('fill="#112233"');
+  });
+
+  it("writes a 96 px PNG favicon and a favicon.ico with 16, 32 and 48 px images", async () => {
+    const files = byFile(await brandImages(SITE, { mark: RED, mark16: BLUE }));
+    expect(await pixel(files["public/icons/favicon-96.png"], 48, 48)).toEqual({ size: [96, 96], rgb: [255, 0, 0] });
+    const ico = files["public/favicon.ico"];
+    expect([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4)]).toEqual([0, 1, 3]);
+    const entries = [0, 1, 2].map((i) => ({ size: ico.readUInt8(6 + i * 16), length: ico.readUInt32LE(14 + i * 16), offset: ico.readUInt32LE(18 + i * 16) }));
+    expect(entries.map((e) => e.size)).toEqual([16, 32, 48]);
+    const first = ico.subarray(entries[0].offset, entries[0].offset + entries[0].length);
+    expect(await pixel(first, 8, 8)).toEqual({ size: [16, 16], rgb: [0, 0, 255] });
+    const last = ico.subarray(entries[2].offset, entries[2].offset + entries[2].length);
+    expect(await pixel(last, 24, 24)).toEqual({ size: [48, 48], rgb: [255, 0, 0] });
+  });
+
+  it("writes a favicon.ico without a mark too", async () => {
+    const files = byFile(await brandImages(SITE));
+    expect(files["public/favicon.ico"].readUInt16LE(4)).toBe(3);
+    expect(icoFile([]).length).toBe(6);
   });
 });
