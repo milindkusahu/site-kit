@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { isAstro } from "../bin/config.mjs";
+import { isAstro, loadConfig } from "../bin/config.mjs";
 
 const root = process.cwd();
 const require = createRequire(import.meta.url);
@@ -16,6 +16,7 @@ function packageRoot(name) {
 const cruiserRoot = packageRoot("dependency-cruiser");
 const depcruise = path.join(cruiserRoot, JSON.parse(readFileSync(path.join(cruiserRoot, "package.json"), "utf8")).bin.depcruise);
 const extraArgs = process.argv.slice(2);
+const targets = loadConfig(root).sourceDirs.filter((dir) => existsSync(path.join(root, dir)));
 
 function astroToScript(source) {
   const frontmatter = /^\s*---\r?\n([\s\S]*?)\r?\n---/.exec(source)?.[1] ?? "";
@@ -38,7 +39,7 @@ function mirror(shadow, dir) {
 }
 
 function run(cwd, rename) {
-  const result = spawnSync(process.execPath, [depcruise, "src", "--config", path.join(root, ".dependency-cruiser.cjs"), ...extraArgs], { cwd, encoding: "utf8", windowsHide: true });
+  const result = spawnSync(process.execPath, [depcruise, ...targets, "--config", path.join(root, ".dependency-cruiser.cjs"), ...extraArgs], { cwd, encoding: "utf8", windowsHide: true });
   process.stdout.write(rename(result.stdout ?? ""));
   process.stderr.write(rename(result.stderr ?? ""));
   return result.status ?? 1;
@@ -47,8 +48,10 @@ function run(cwd, rename) {
 function runAstro() {
   const shadow = mkdtempSync(path.join(os.tmpdir(), "deps-"));
   try {
-    mkdirSync(path.join(shadow, "src"));
-    mirror(shadow, "src");
+    for (const dir of targets) {
+      mkdirSync(path.join(shadow, dir), { recursive: true });
+      mirror(shadow, dir);
+    }
     copyFileSync(path.join(root, "tsconfig.json"), path.join(shadow, "tsconfig.json"));
     copyFileSync(path.join(root, "package.json"), path.join(shadow, "package.json"));
     symlinkSync(path.join(root, "node_modules"), path.join(shadow, "node_modules"), "junction");
