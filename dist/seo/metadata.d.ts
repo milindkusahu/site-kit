@@ -1,3 +1,4 @@
+import { type Alternate } from "./alternates.ts";
 import type { SiteConfig, SitePage } from "./types.ts";
 export declare const TITLE_LIMITS: {
     readonly min: 15;
@@ -17,6 +18,9 @@ export type RouteMeta = {
     readonly ogImage: string;
     readonly ogType: "website" | "article";
     readonly lastUpdated: string;
+    readonly locale: string;
+    /** hreflang links, x-default last; empty for a page in one language. */
+    readonly alternates: readonly Alternate[];
 };
 export type MetaOptions = {
     readonly bareTitle?: boolean;

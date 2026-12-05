@@ -1,3 +1,4 @@
+import { pageAlternates } from "./alternates.ts";
 import { indexable } from "./pages.ts";
 import type { SiteConfig, SitePage } from "./types.ts";
 import { absoluteUrl } from "./url.ts";
@@ -6,11 +7,24 @@ function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function urlExtras(site: SiteConfig, page: SitePage): string {
+  const links = pageAlternates(site, page).map((a) => `\n    <xhtml:link rel="alternate" hreflang="${escapeXml(a.hreflang)}" href="${escapeXml(a.href)}"/>`);
+  const images = (page.images ?? []).map((src) => `\n    <image:image><image:loc>${escapeXml(absoluteUrl(site.origin, src))}</image:loc></image:image>`);
+  return [...links, ...images].join("");
+}
+
+function urlsetOpen(pages: readonly SitePage[]): string {
+  const xhtml = pages.some((p) => Object.keys(p.alternates ?? {}).length > 1) ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : "";
+  const image = pages.some((p) => (p.images ?? []).length > 0) ? ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' : "";
+  return `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${xhtml}${image}>`;
+}
+
 export function sitemapXml(site: SiteConfig, pages: readonly SitePage[]): string {
-  const urls = indexable(pages).map(
-    (p) => `  <url>\n    <loc>${escapeXml(absoluteUrl(site.origin, p.path))}</loc>\n    <lastmod>${p.lastUpdated}</lastmod>\n  </url>`,
+  const listed = indexable(pages);
+  const urls = listed.map(
+    (p) => `  <url>\n    <loc>${escapeXml(absoluteUrl(site.origin, p.path))}</loc>\n    <lastmod>${p.lastUpdated}</lastmod>${urlExtras(site, p)}\n  </url>`,
   );
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${urlsetOpen(listed)}\n${urls.join("\n")}\n</urlset>\n`;
 }
 
 export const DEFAULT_CONTENT_SIGNAL = "search=yes, ai-input=yes, ai-train=yes";

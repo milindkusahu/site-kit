@@ -35,4 +35,14 @@ export type SitePage = {
     readonly indexable: boolean;
     readonly inNav: boolean;
     readonly inFooter: boolean;
+    /** The page's language when it isn't the site's default locale. */
+    readonly locale?: string;
+    /**
+     * Every language this page exists in, as hreflang code to path, the page itself included.
+     * Pages in a pair list the same map. Two or more entries emit hreflang links plus x-default
+     * (the default locale's path) in the head and the sitemap.
+     */
+    readonly alternates?: Readonly<Record<string, string>>;
+    /** Image paths listed under the page in the sitemap, in page order. */
+    readonly images?: readonly string[];
 };

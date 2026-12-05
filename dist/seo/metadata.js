@@ -1,3 +1,4 @@
+import { pageAlternates, pageLocale } from "./alternates.js";
 import { absoluteUrl } from "./url.js";
 export const TITLE_LIMITS = { min: 15, max: 55 };
 export const DESCRIPTION_LIMITS = { min: 70, max: 150 };
@@ -19,5 +20,7 @@ export function buildRouteMetadata(site, page, options = {}) {
         ogImage: absoluteUrl(site.origin, options.ogImage ?? DEFAULT_OG_IMAGE),
         ogType: isArticle ? "article" : "website",
         lastUpdated: page.lastUpdated,
+        locale: pageLocale(site, page),
+        alternates: pageAlternates(site, page),
     };
 }

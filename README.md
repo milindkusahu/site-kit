@@ -96,6 +96,10 @@ else show(problemCopy(result, { accepted: "JPG, PNG, WebP or HEIC" })); // { tit
 
 `groupByMonth(CHANGELOG)` from `@milindkusahu/site-kit/seo/changelog` gives months newest first (`id` like `2026-11`, `month`, `year`, `entries`), and `groupByYear(months)` nests them under years. Entries only need a `date` in `YYYY-MM-DD`; any other date throws at build time. The month name locale defaults to `en-GB`.
 
+### Languages and sitemap images (1.27.0+)
+
+A page in more than one language sets `locale` (when it isn't `SITE.defaultLocale`) and `alternates`, a map of hreflang code to path that includes the page itself; every page of a pair lists the same map. `seo.meta(path)` then returns `locale` and `alternates` (hreflang links with `x-default` on the default locale's path, last) for the head's `<link rel="alternate">` tags, the WebPage node's `inLanguage` follows the page's locale, and `sitemapXml()` writes the same links as `xhtml:link`. `images` lists image paths under the page in the sitemap as `image:image`. Both namespaces are declared only when a page uses them, so a one-language sitemap is unchanged. `seo.problems()` reports an alternate that isn't registered, doesn't link back, or leaves out the page itself.
+
 ### Trailing-slash redirects (1.7.0+)
 
 End an Astro build with `astro build && site-kit redirects && site-kit markdown`. `site-kit redirects [dir]` (default `dist`) finds every built page (`<path>/index.html`) and writes `/<path> /<path>/ 301`, `/<path>/index.html /<path>/ 301` (1.14.0+) and `/index.html / 301` into `<dir>/_redirects`, so Cloudflare's `auto-trailing-slash` never answers with a 307. Rules from `public/_redirects` stay first and win; a source they already redirect isn't doubled. Running it twice gives the same file. It fails past Cloudflare's 2,000 static rules.

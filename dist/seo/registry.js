@@ -1,3 +1,4 @@
+import { alternateProblems } from "./alternates.js";
 import { buildRouteMetadata, DESCRIPTION_LIMITS, TITLE_LIMITS } from "./metadata.js";
 import { breadcrumbTrail } from "./pages.js";
 import { pageGraph } from "./structured-data.js";
@@ -47,6 +48,7 @@ function pageProblems(site, pages, page) {
         problems.push(`${page.path}: description is ${page.description.length} characters (${DESCRIPTION_LIMITS.min} to ${DESCRIPTION_LIMITS.max})`);
     if (page.path !== withTrailingSlash(page.path))
         problems.push(`${page.path}: path must end in a slash`);
+    problems.push(...alternateProblems(site, pages, page));
     const ancestors = ancestorProblem(pages, page);
     if (ancestors) {
         problems.push(ancestorMessage(page, ancestors));

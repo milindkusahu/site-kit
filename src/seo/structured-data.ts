@@ -86,7 +86,7 @@ export function webPageNode(site: SiteConfig, page: SitePage, meta: RouteMeta, o
     url: meta.canonical,
     name: meta.title,
     description: meta.description,
-    inLanguage: site.defaultLocale,
+    inLanguage: meta.locale,
     isPartOf: { "@id": nodeIds(site).website },
     dateModified: page.lastUpdated,
     ...(options.hasBreadcrumb === true ? { breadcrumb: { "@id": PAGE_NODE_ID.breadcrumb(meta.canonical) } } : {}),

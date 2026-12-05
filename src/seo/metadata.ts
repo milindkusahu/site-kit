@@ -1,3 +1,4 @@
+import { pageAlternates, pageLocale, type Alternate } from "./alternates.ts";
 import type { SiteConfig, SitePage } from "./types.ts";
 import { absoluteUrl } from "./url.ts";
 
@@ -14,6 +15,9 @@ export type RouteMeta = {
   readonly ogImage: string;
   readonly ogType: "website" | "article";
   readonly lastUpdated: string;
+  readonly locale: string;
+  /** hreflang links, x-default last; empty for a page in one language. */
+  readonly alternates: readonly Alternate[];
 };
 
 export type MetaOptions = {
@@ -39,5 +43,7 @@ export function buildRouteMetadata(site: SiteConfig, page: SitePage, options: Me
     ogImage: absoluteUrl(site.origin, options.ogImage ?? DEFAULT_OG_IMAGE),
     ogType: isArticle ? "article" : "website",
     lastUpdated: page.lastUpdated,
+    locale: pageLocale(site, page),
+    alternates: pageAlternates(site, page),
   };
 }

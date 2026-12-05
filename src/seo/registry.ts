@@ -1,3 +1,4 @@
+import { alternateProblems } from "./alternates.ts";
 import { buildRouteMetadata, DESCRIPTION_LIMITS, TITLE_LIMITS } from "./metadata.ts";
 import { breadcrumbTrail } from "./pages.ts";
 import { pageGraph } from "./structured-data.ts";
@@ -46,6 +47,7 @@ function pageProblems(site: SiteConfig, pages: readonly SitePage[], page: SitePa
   if (meta.title.length < TITLE_LIMITS.min || meta.title.length > TITLE_LIMITS.max) problems.push(`${page.path}: title is ${meta.title.length} characters (${TITLE_LIMITS.min} to ${TITLE_LIMITS.max}): "${meta.title}"`);
   if (page.description.length < DESCRIPTION_LIMITS.min || page.description.length > DESCRIPTION_LIMITS.max) problems.push(`${page.path}: description is ${page.description.length} characters (${DESCRIPTION_LIMITS.min} to ${DESCRIPTION_LIMITS.max})`);
   if (page.path !== withTrailingSlash(page.path)) problems.push(`${page.path}: path must end in a slash`);
+  problems.push(...alternateProblems(site, pages, page));
   const ancestors = ancestorProblem(pages, page);
   if (ancestors) {
     problems.push(ancestorMessage(page, ancestors));
