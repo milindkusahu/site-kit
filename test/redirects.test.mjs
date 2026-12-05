@@ -52,3 +52,26 @@ describe("site-kit redirects", () => {
     expect(() => writeRedirects(path.join(dir, "missing"))).toThrow(/Run the build first/);
   });
 });
+
+describe("site-kit redirects for a site without trailing slashes", () => {
+  const options = { trailingSlash: false, status: 308 };
+
+  beforeEach(() => {
+    for (const rel of ["about.html", "es.html", "es/about.html", "blog/post-one.html", "~offline.html"]) file(rel);
+  });
+
+  it("sends every slashed page URL to the page without its slash, with the status asked for", () => {
+    writeRedirects(dir, options);
+    expect(read()).toBe(`${MARKER}\n/about/ /about 308\n/blog/post-one/ /blog/post-one 308\n/es/ /es 308\n/es/about/ /es/about 308\n/~offline/ /~offline 308\n`);
+  });
+
+  it("leaves the home, the 404 page and asset folders alone", () => {
+    writeRedirects(dir, options);
+    expect(read()).not.toMatch(/^\/ |\/404|_astro|\/index/m);
+  });
+
+  it("301s when no status is given", () => {
+    writeRedirects(dir, { trailingSlash: false });
+    expect(read()).toContain("/about/ /about 301\n");
+  });
+});

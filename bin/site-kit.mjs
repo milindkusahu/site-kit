@@ -83,8 +83,9 @@ async function markdown() {
 
 async function redirects() {
   const { writeRedirects } = await kitModule("assets/redirects.mjs");
-  const dir = rest.find((a) => !a.startsWith("--")) ?? loadConfig().redirects?.dir ?? "dist";
-  const { file, generated, kept } = writeRedirects(dir);
+  const options = loadConfig().redirects ?? {};
+  const dir = rest.find((a) => !a.startsWith("--")) ?? options.dir ?? "dist";
+  const { file, generated, kept } = writeRedirects(dir, options);
   process.stdout.write(`Redirects: ${generated.length} trailing-slash rule(s) written to ${file}${kept ? `, after ${kept} of the project's own` : ""}.
 `);
   return 0;
