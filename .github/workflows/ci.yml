@@ -19,4 +19,6 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
+      # The layout tests launch Chromium (test/uneven-siblings.test.ts). This repo is public, so its minutes are free.
+      - run: bunx playwright install --with-deps chromium
       - run: bun run check

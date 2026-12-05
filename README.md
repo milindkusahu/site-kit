@@ -14,7 +14,7 @@ The code every Next.js and Astro site of mine shares, kept in one place. Fix a b
 | Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures,layout}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, `playwright/layout` (1.24.0+: `unevenSiblings(page, { tolerance })`, below), and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
 | Audit | `@milindkusahu/site-kit/audit` | The crawler behind `site-kit audit` |
 | Markdown Worker | `dist/agent/worker.js`, `site-kit markdown` | Serves a Markdown copy of each page to agents that ask for it (see below) |
-| CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `audit`, `cwv`, `ui`, `assets`, `markdown`, `redirects`, `indexnow`, `headers` |
+| CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `ci-budget`, `audit`, `cwv`, `ui`, `assets`, `markdown`, `redirects`, `indexnow`, `headers` |
 
 Run `bunx site-kit` in a project for the full command list.
 
@@ -190,3 +190,5 @@ The weekly security sweep moves every project to the newest tag and runs that pr
 - No project-specific code. Anything that names a site, a brand or a page belongs in that project.
 - No barrels. Every export path points at the module that defines it.
 - `dist/` is committed so a GitHub install works without a build step. CI fails if it's stale.
+
+CI budget (1.33.0+): `site-kit ci-budget` fails a workflow that would spend the GitHub Free allowance shared by every private repo (2,000 Actions minutes and 500 MB of artifact storage a month, blocked rather than billed at a $0 budget). A workflow that runs on `push` needs `paths-ignore` and may not install browsers or use a matrix: those go in a `pull_request` or `workflow_dispatch` workflow. Every `actions/upload-artifact` step needs `if: failure()` and `retention-days` of 1 to 7. Run it in `lint`, after `site-kit secrets`.

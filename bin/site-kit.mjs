@@ -55,6 +55,17 @@ async function secrets() {
   return 0;
 }
 
+async function ciBudget() {
+  const { scanWorkflows } = await kitModule("checks/ci-budget.mjs");
+  const problems = scanWorkflows(process.cwd());
+  if (problems.length > 0) {
+    process.stderr.write(`CI budget (${problems.length}): GitHub Free caps Actions minutes and artifact storage across every private repo.\n${problems.map((p) => `  ${p.file}:${p.line}  ${p.message}`).join("\n")}\n`);
+    return 1;
+  }
+  process.stdout.write("CI budget: workflows stay inside the free minutes and storage.\n");
+  return 0;
+}
+
 async function headers() {
   const { headersFile, securityHeaders } = await kitModule("headers/security.mjs");
   const options = headerOptions(loadConfig());
@@ -134,6 +145,7 @@ const COMMANDS = {
   plan: { run: plan, help: "kickoff files: research, silo, briefs, design references and decisions" },
   deps: { run: () => asScript("checks/deps.mjs").then(() => process.exitCode ?? 0), help: "dependency-cruiser with the project's .dependency-cruiser.cjs (Astro files included)" },
   secrets: { run: secrets, help: "scan tracked files for keys, tokens and private keys" },
+  "ci-budget": { run: ciBudget, help: "GitHub workflows: no browsers or matrix on push, paths-ignore, artifacts only on failure and kept 7 days at most" },
   audit: { run: audit, help: "<base-url> [--launch]  crawl a running build: technical, on-page, content, security headers" },
   cwv: { run: () => asScript("checks/cwv.mjs").then(() => process.exitCode ?? 0), help: "<base-url> [/path ...]  Lighthouse median of 3, mobile and desktop budgets" },
   ui: { run: () => asScript("checks/ui.mjs").then(() => process.exitCode ?? 0), help: "<url> [actions]  screenshot a page at phone and desktop widths" },
