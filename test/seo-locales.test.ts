@@ -94,7 +94,16 @@ describe("locale alternates", () => {
       page("/c/", { alternates: { en: "/x/", es: "/es/b/" } }),
     ]).problems();
     expect(broken).toContain("/a/: alternate es is /es/a/, which isn't registered");
-    expect(broken).toContain("/b/: alternate /es/b/ doesn't list /b/ back");
+    expect(broken).toContain("/b/: alternate /es/b/ doesn't list /b/ back under en");
     expect(broken).toContain("/c/: its alternates don't include the page itself under en");
+  });
+
+  it("reports a back-link under a different hreflang code than the page's own", () => {
+    const mismatched = createSeo(site, [
+      page("/", { type: "home" }),
+      page("/a/", { alternates: { en: "/a/", es: "/es/a/" } }),
+      page("/es/a/", { locale: "es", alternates: { fr: "/a/", es: "/es/a/" } }),
+    ]).problems();
+    expect(mismatched).toContain("/a/: alternate /es/a/ doesn't list /a/ back under en");
   });
 });

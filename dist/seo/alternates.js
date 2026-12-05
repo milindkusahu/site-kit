@@ -10,20 +10,21 @@ export function pageAlternates(site, page) {
     const fallback = page.alternates?.[site.defaultLocale];
     return fallback === undefined ? links : [...links, { hreflang: "x-default", href: absoluteUrl(site.origin, fallback) }];
 }
-function pairProblem(pages, page, code, path) {
+function pairProblem(pair, [code, path]) {
+    const { pages, page, locale } = pair;
     if (path === page.path)
         return null;
     const other = pages.find((p) => p.path === path);
     if (!other)
         return `${page.path}: alternate ${code} is ${path}, which isn't registered`;
-    return Object.values(other.alternates ?? {}).includes(page.path) ? null : `${page.path}: alternate ${path} doesn't list ${page.path} back`;
+    return other.alternates?.[locale] === page.path ? null : `${page.path}: alternate ${path} doesn't list ${page.path} back under ${locale}`;
 }
 export function alternateProblems(site, pages, page) {
     const alternates = page.alternates;
     if (!alternates)
         return [];
-    const problems = Object.entries(alternates).map(([code, path]) => pairProblem(pages, page, code, path));
     const locale = pageLocale(site, page);
+    const problems = Object.entries(alternates).map((entry) => pairProblem({ pages, page, locale }, entry));
     if (alternates[locale] !== page.path)
         problems.push(`${page.path}: its alternates don't include the page itself under ${locale}`);
     return problems.filter((p) => p !== null);
