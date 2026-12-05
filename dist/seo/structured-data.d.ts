@@ -55,11 +55,20 @@ export declare function howToNode(site: SiteConfig, name: string, steps: readonl
 export declare function articleNode(site: SiteConfig, page: SitePage, meta: RouteMeta): JsonLdNode;
 export declare function graph(nodes: readonly (JsonLdNode | null)[]): JsonLdNode;
 export declare function serializeJsonLd(value: JsonLdNode): string;
+/** Properties a site adds to, or sets on, the graph's own nodes. Nothing is merged when absent. */
+export type GraphMerge = {
+    readonly organization?: JsonLdNode;
+    readonly website?: JsonLdNode;
+    readonly author?: JsonLdNode;
+    readonly page?: JsonLdNode;
+    readonly article?: JsonLdNode;
+};
 export type PageGraphOptions = {
     readonly trail: readonly Crumb[];
     readonly about?: readonly Entity[];
     readonly mentions?: readonly Entity[];
     readonly primaryImage?: ImageInfo;
     readonly extra?: readonly (JsonLdNode | null)[];
+    readonly merge?: GraphMerge;
 };
 export declare function pageGraph(site: SiteConfig, page: SitePage, meta: RouteMeta, options: PageGraphOptions): JsonLdNode;

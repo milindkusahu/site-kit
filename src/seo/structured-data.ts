@@ -188,12 +188,22 @@ export function serializeJsonLd(value: JsonLdNode): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
+/** Properties a site adds to, or sets on, the graph's own nodes. Nothing is merged when absent. */
+export type GraphMerge = {
+  readonly organization?: JsonLdNode;
+  readonly website?: JsonLdNode;
+  readonly author?: JsonLdNode;
+  readonly page?: JsonLdNode;
+  readonly article?: JsonLdNode;
+};
+
 export type PageGraphOptions = {
   readonly trail: readonly Crumb[];
   readonly about?: readonly Entity[];
   readonly mentions?: readonly Entity[];
   readonly primaryImage?: ImageInfo;
   readonly extra?: readonly (JsonLdNode | null)[];
+  readonly merge?: GraphMerge;
 };
 
 const ARTICLE_TYPES: readonly SitePage["type"][] = ["howto", "explainer", "comparison"];
@@ -208,5 +218,15 @@ export function pageGraph(site: SiteConfig, page: SitePage, meta: RouteMeta, opt
     ...(options.mentions ? { mentions: options.mentions } : {}),
   });
   const article = ARTICLE_TYPES.includes(page.type) ? articleNode(site, page, meta) : null;
-  return graph([organizationNode(site), websiteNode(site), authorNode(site), pageNode, crumbs, image, article, ...(options.extra ?? [])]);
+  const m = options.merge ?? {};
+  return graph([
+    { ...organizationNode(site), ...m.organization },
+    { ...websiteNode(site), ...m.website },
+    { ...authorNode(site), ...m.author },
+    { ...pageNode, ...m.page },
+    crumbs,
+    image,
+    article && { ...article, ...m.article },
+    ...(options.extra ?? []),
+  ]);
 }

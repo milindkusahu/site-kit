@@ -169,5 +169,15 @@ export function pageGraph(site, page, meta, options) {
         ...(options.mentions ? { mentions: options.mentions } : {}),
     });
     const article = ARTICLE_TYPES.includes(page.type) ? articleNode(site, page, meta) : null;
-    return graph([organizationNode(site), websiteNode(site), authorNode(site), pageNode, crumbs, image, article, ...(options.extra ?? [])]);
+    const m = options.merge ?? {};
+    return graph([
+        { ...organizationNode(site), ...m.organization },
+        { ...websiteNode(site), ...m.website },
+        { ...authorNode(site), ...m.author },
+        { ...pageNode, ...m.page },
+        crumbs,
+        image,
+        article && { ...article, ...m.article },
+        ...(options.extra ?? []),
+    ]);
 }
