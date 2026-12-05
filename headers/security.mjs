@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 const ANALYTICS = ["https://www.googletagmanager.com", "https://*.google-analytics.com", "https://*.analytics.google.com"];
 // @see https://developers.google.com/tag-platform/security/guides/csp
 const ANALYTICS_BEACONS = ["https://*.googletagmanager.com", "https://*.g.doubleclick.net", "https://www.google.com"];
@@ -43,7 +41,9 @@ export function securityHeaders(options = {}) {
 const NOT_SCRIPT = /\btype\s*=\s*["']?(application\/(ld\+)?json|text\/(template|html|plain)|speculationrules)/i;
 
 // Browsers that understand a hash ignore 'unsafe-inline', so listing every inline script's hash makes the policy strict.
+// Build time only. node:crypto loads here, not at the top, because a Worker imports this module and has no node:crypto.
 export function inlineScriptHashes(html) {
+  const { createHash } = process.getBuiltinModule("node:crypto");
   const hashes = new Set();
   for (const [, attrs, body] of html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)) {
     if (/\ssrc\s*=/i.test(attrs ?? "") || NOT_SCRIPT.test(attrs ?? "") || body === "") continue;
