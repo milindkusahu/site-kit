@@ -70,6 +70,13 @@ export async function checkFaviconIco(ctx) {
   if (res.status !== 200 || !/image\//.test(type)) ctx.fail("tech/favicon", "/favicon.ico", `/favicon.ico returned ${res.status} ${type}. Browsers and crawlers request it without a link; \`site-kit assets\` writes public/favicon.ico.`);
 }
 
+// The root, or a locale home: a page whose x-default alternate is the root ("/es" on a site with "/" in English).
+function isHomePage(page) {
+  if (new URL(page.url).pathname === "/") return true;
+  const fallback = page.root.querySelector('link[rel="alternate"][hreflang="x-default"]')?.getAttribute("href");
+  return fallback ? new URL(fallback, page.url).pathname === "/" : false;
+}
+
 export function checkStructuredData(ctx, page) {
   const blocks = jsonLd(page.root);
   if (blocks.length === 0) return ctx.fail("tech/schema", page.url, "No JSON-LD on the page.");
@@ -81,8 +88,7 @@ export function checkStructuredData(ctx, page) {
     else walkJson(block.value, (node) => collect(node, { defined, referenced, types }));
   }
   for (const ref of referenced) if (!defined.has(ref)) ctx.fail("tech/schema", page.url, `JSON-LD references ${ref}, which isn't defined on the page.`);
-  const isHome = new URL(page.url).pathname === "/";
-  if (!isHome && !types.has("BreadcrumbList")) ctx.fail("tech/schema", page.url, "No BreadcrumbList schema.");
+  if (!isHomePage(page) && !types.has("BreadcrumbList")) ctx.fail("tech/schema", page.url, "No BreadcrumbList schema.");
   if (![...types].some((t) => /Page$/.test(t))) ctx.fail("tech/schema", page.url, "No WebPage-type node.");
   return types;
 }

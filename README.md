@@ -104,7 +104,7 @@ A page in more than one language sets `locale` (when it isn't `SITE.defaultLocal
 
 A site whose live URLs have no trailing slash (`/about`, not `/about/`) sets `trailingSlash: false` in `SITE`. Canonicals, hreflang, the sitemap, `llms.txt`, breadcrumbs and schema URLs then drop the slash (the home stays `https://example.com/`), and `seo.problems()` asks for slash-less paths in `SITE_PAGES`. Leave it out and nothing changes.
 
-The audit's `tech/hreflang` (1.28.0+) fetches an alternate the crawl didn't reach (a sitemap that lists only the default locale, with no `<a>` to the others) before calling it one-way.
+The audit's `tech/schema` (1.28.1+) treats a locale home (a page whose `x-default` alternate is `/`) as a home, so it needs no BreadcrumbList. The audit's `tech/hreflang` (1.28.0+) fetches an alternate the crawl didn't reach (a sitemap that lists only the default locale, with no `<a>` to the others) before calling it one-way.
 
 ### Trailing-slash redirects (1.7.0+)
 
