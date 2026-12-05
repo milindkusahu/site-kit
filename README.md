@@ -11,7 +11,7 @@ The code every Next.js and Astro site of mine shares, kept in one place. Fix a b
 | Security headers | `@milindkusahu/site-kit/headers` | CSP, HSTS, nosniff, referrer and permissions policy (no COOP: WebKit warns on every navigation without COEP, 1.9.1). Ads and analytics open only what they need |
 | ESLint | `@milindkusahu/site-kit/eslint/shared` | The no-comments, no-barrel and boundaries rules, timer bans, banned UI libraries, complexity limits |
 | Image input | `@milindkusahu/site-kit/image/{open,heic,header,formats,problems,zip,download,batch}` | Open a picked file upright, HEIC fallback, refuse huge files from the header, reader-friendly errors, ZIP writer, download, one-at-a-time batch runner (see below) |
-| Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures,layout}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, `playwright/layout` (1.24.0+: `unevenSiblings(page, { tolerance })`, below), and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
+| Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures,layout,gestures}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, `playwright/layout` (1.24.0+: `unevenSiblings(page, { tolerance })`, below), `playwright/gestures` (1.35.0+: `swipe(page, from, by)`, below), and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
 | Audit | `@milindkusahu/site-kit/audit` | The crawler behind `site-kit audit` |
 | Markdown Worker | `dist/agent/worker.js`, `site-kit markdown` | Serves a Markdown copy of each page to agents that ask for it (see below) |
 | CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `ci-budget`, `audit`, `cwv`, `ui`, `assets`, `markdown`, `redirects`, `indexnow`, `headers` |
@@ -147,6 +147,10 @@ const verification = verificationMeta({ google: tracking.googleVerification, bin
 ## Uneven columns (1.24.0+)
 
 `import { unevenSiblings } from "@milindkusahu/site-kit/playwright/layout";` then `expect(await unevenSiblings(page)).toEqual([]);` after `page.goto(...)` at 1440 px. It returns `{ selector, heights }[]` for every grid or row-direction flex container whose side-by-side columns (same top within 2 px, each at least 40 px tall) hold content that differs in height by more than `tolerance` (default 8 px). A column counts only when it is at least 160 px and a quarter of its row wide (1.24.1+), so a button beside a field, an avatar beside a bio or an icon beside a label is never compared. Grid items stretch, so it measures what is inside each column, and a stretched empty column counts as short. It skips containers inside `nav`, `header` and `footer`, hidden, absolutely positioned and sticky children (a sticky sidebar beside an article, 1.24.1+), columns shorter than 40 px (chip and pill rows) and columns stacked on a phone. Mark an intentional gap with `data-uneven-ok` on the container or any ancestor.
+
+## Touch swipes (1.35.0+)
+
+`import { swipe } from "@milindkusahu/site-kit/playwright/gestures";` then `await swipe(page, { x: 200, y: 600 }, { x: 0, y: -300 });` in a test on a touch project (`hasTouch`, such as `devices["Pixel 7"]`). It sends a touch start, eight touch moves and a touch end through CDP `Input.dispatchTouchEvent`, so Chrome scrolls the page or a sideways row the way it does for a finger. Use it instead of `Input.synthesizeScrollGesture`: on GitHub's Linux runners that gesture scrolls nothing while it works on macOS (fontgeneratorcopy.com's two phone swipe specs failed on every CI run from 2026-12-01 to 2026-12-05 for this reason). `from` is in CSS pixels of the viewport, so take it from a fresh `boundingBox()`.
 
 ## Markdown for agents
 
