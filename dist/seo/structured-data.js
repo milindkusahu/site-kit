@@ -1,4 +1,4 @@
-import { absoluteUrl } from "./url.js";
+import { siteUrl } from "./url.js";
 export function nodeIds(site) {
     return {
         organization: `${site.origin}/#organization`,
@@ -22,9 +22,9 @@ export function organizationNode(site) {
         "@type": "Organization",
         "@id": nodeIds(site).organization,
         name: site.name,
-        url: absoluteUrl(site.origin, "/"),
+        url: siteUrl(site, "/"),
         email: site.contactEmail,
-        logo: { "@type": "ImageObject", url: absoluteUrl(site.origin, "/icons/icon-512.png"), width: 512, height: 512 },
+        logo: { "@type": "ImageObject", url: siteUrl(site, "/icons/icon-512.png"), width: 512, height: 512 },
         contactPoint: { "@type": "ContactPoint", contactType: "customer support", email: site.contactEmail, availableLanguage: site.defaultLocale },
         ...(site.country ? { address: { "@type": "PostalAddress", addressCountry: site.country } } : {}),
         ...(site.sameAs.length > 0 ? { sameAs: site.sameAs } : {}),
@@ -35,7 +35,7 @@ export function websiteNode(site) {
         "@type": "WebSite",
         "@id": nodeIds(site).website,
         name: site.name,
-        url: absoluteUrl(site.origin, "/"),
+        url: siteUrl(site, "/"),
         inLanguage: site.defaultLocale,
         publisher: { "@id": nodeIds(site).organization },
     };
@@ -47,7 +47,7 @@ export function authorNode(site) {
         name: site.author.name,
         jobTitle: site.author.jobTitle,
         description: site.author.bio,
-        url: absoluteUrl(site.origin, site.author.profilePath ?? "/about/"),
+        url: siteUrl(site, site.author.profilePath ?? "/about/"),
         worksFor: { "@id": nodeIds(site).organization },
         ...(site.author.sameAs.length > 0 ? { sameAs: site.author.sameAs } : {}),
     };
@@ -81,7 +81,7 @@ export function breadcrumbNode(site, trail, canonical) {
             "@type": "ListItem",
             position: i + 1,
             name: crumb.name,
-            item: absoluteUrl(site.origin, crumb.path),
+            item: siteUrl(site, crumb.path),
         })),
     };
 }
@@ -89,8 +89,8 @@ export function imageObjectNode(site, image, id) {
     return {
         "@type": "ImageObject",
         ...(id ? { "@id": id } : {}),
-        contentUrl: absoluteUrl(site.origin, image.src),
-        url: absoluteUrl(site.origin, image.src),
+        contentUrl: siteUrl(site, image.src),
+        url: siteUrl(site, image.src),
         caption: image.alt,
         width: image.width,
         height: image.height,
@@ -135,7 +135,7 @@ export function howToNode(site, name, steps) {
             position: i + 1,
             name: s.name,
             text: s.text,
-            image: absoluteUrl(site.origin, s.image),
+            image: siteUrl(site, s.image),
         })),
     };
 }

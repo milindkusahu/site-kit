@@ -1,5 +1,5 @@
 import type { SiteConfig, SitePage } from "./types.ts";
-import { absoluteUrl } from "./url.ts";
+import { siteUrl } from "./url.ts";
 
 export type Alternate = { readonly hreflang: string; readonly href: string };
 
@@ -10,9 +10,9 @@ export function pageLocale(site: SiteConfig, page: SitePage): string {
 export function pageAlternates(site: SiteConfig, page: SitePage): readonly Alternate[] {
   const entries = Object.entries(page.alternates ?? {});
   if (entries.length < 2) return [];
-  const links = entries.map(([hreflang, path]) => ({ hreflang, href: absoluteUrl(site.origin, path) }));
+  const links = entries.map(([hreflang, path]) => ({ hreflang, href: siteUrl(site, path) }));
   const fallback = page.alternates?.[site.defaultLocale];
-  return fallback === undefined ? links : [...links, { hreflang: "x-default", href: absoluteUrl(site.origin, fallback) }];
+  return fallback === undefined ? links : [...links, { hreflang: "x-default", href: siteUrl(site, fallback) }];
 }
 
 type Pair = { readonly pages: readonly SitePage[]; readonly page: SitePage; readonly locale: string };

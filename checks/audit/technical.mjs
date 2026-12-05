@@ -1,5 +1,5 @@
 import { fetchRaw, follow } from "./fetch.mjs";
-import { jsonLd, meta, walkJson } from "./html.mjs";
+import { jsonLd, meta, parsePage, walkJson } from "./html.mjs";
 
 export async function checkSoft404(ctx) {
   const probe = new URL(`/audit-missing-page-${Date.now()}/`, ctx.base).href;
@@ -104,13 +104,28 @@ export async function checkQueryCanonical(ctx, page, canonical) {
   if (res.status !== 200 || !match || match[1] !== canonical) ctx.fail("tech/query-canonical", variant.href, "A query-string variant doesn't canonicalize to the clean URL.");
 }
 
-export function checkHreflang(ctx, pages) {
+function hreflangLinks(root) {
+  return root.querySelectorAll('link[rel="alternate"][hreflang]').map((l) => ({ lang: l.getAttribute("hreflang"), href: l.getAttribute("href") }));
+}
+
+// An alternate the crawl never reached (a sitemap that lists only the default locale, with no <a> to the others) is fetched, so a page that does link back isn't reported.
+async function addUncrawled(ctx, map) {
+  const missing = new Set([...map.values()].flat().map((a) => a.href).filter((href) => !map.has(href)));
+  for (const href of missing) {
+    const res = await follow(ctx.mapper.toLocal(href));
+    if (res.status === 200 && res.type.includes("html")) map.set(href, hreflangLinks(parsePage(res.body).root));
+  }
+}
+
+export async function checkHreflang(ctx, pages) {
   const map = new Map();
   for (const p of pages) {
-    const alts = p.root.querySelectorAll('link[rel="alternate"][hreflang]').map((l) => ({ lang: l.getAttribute("hreflang"), href: l.getAttribute("href") }));
+    const alts = hreflangLinks(p.root);
     if (alts.length > 0) map.set(ctx.productionUrl(p.url), alts);
   }
-  for (const [url, alts] of map) {
+  const crawled = [...map.entries()];
+  await addUncrawled(ctx, map);
+  for (const [url, alts] of crawled) {
     if (!alts.some((a) => a.lang === "x-default")) ctx.fail("tech/hreflang", url, "hreflang set has no x-default.");
     for (const alt of alts) {
       const back = map.get(alt.href);

@@ -9,3 +9,15 @@ export function withTrailingSlash(path) {
 export function absoluteUrl(origin, path) {
     return new URL(withTrailingSlash(path), origin).href;
 }
+export function withoutTrailingSlash(path) {
+    const clean = path.split(/[?#]/)[0] ?? "/";
+    if (clean === "" || clean === "/")
+        return "/";
+    return clean.replace(/\/+$/, "");
+}
+export function sitePath(site, path) {
+    return site.trailingSlash === false ? withoutTrailingSlash(path) : withTrailingSlash(path);
+}
+export function siteUrl(site, path) {
+    return new URL(sitePath(site, path), site.origin).href;
+}

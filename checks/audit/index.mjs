@@ -156,7 +156,7 @@ export async function runAudit(base, options = {}) {
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "title", "onpage/duplicate-title");
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "description", "onpage/duplicate-description");
   checkSitemapAndOrphans(ctx, pages, inbound);
-  checkHreflang(ctx, pages);
+  await checkHreflang(ctx, pages);
   checkSimilarity(ctx, pages);
   await checkSoft404(ctx);
   await checkRobots(ctx);

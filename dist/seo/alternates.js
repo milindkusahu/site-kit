@@ -1,4 +1,4 @@
-import { absoluteUrl } from "./url.js";
+import { siteUrl } from "./url.js";
 export function pageLocale(site, page) {
     return page.locale ?? site.defaultLocale;
 }
@@ -6,9 +6,9 @@ export function pageAlternates(site, page) {
     const entries = Object.entries(page.alternates ?? {});
     if (entries.length < 2)
         return [];
-    const links = entries.map(([hreflang, path]) => ({ hreflang, href: absoluteUrl(site.origin, path) }));
+    const links = entries.map(([hreflang, path]) => ({ hreflang, href: siteUrl(site, path) }));
     const fallback = page.alternates?.[site.defaultLocale];
-    return fallback === undefined ? links : [...links, { hreflang: "x-default", href: absoluteUrl(site.origin, fallback) }];
+    return fallback === undefined ? links : [...links, { hreflang: "x-default", href: siteUrl(site, fallback) }];
 }
 function pairProblem(pair, [code, path]) {
     const { pages, page, locale } = pair;

@@ -2,7 +2,7 @@ import { alternateProblems } from "./alternates.js";
 import { buildRouteMetadata, DESCRIPTION_LIMITS, TITLE_LIMITS } from "./metadata.js";
 import { breadcrumbTrail } from "./pages.js";
 import { pageGraph } from "./structured-data.js";
-import { withTrailingSlash } from "./url.js";
+import { sitePath } from "./url.js";
 function collectIds(value, defined, referenced) {
     if (Array.isArray(value)) {
         value.forEach((v) => { collectIds(v, defined, referenced); });
@@ -46,8 +46,8 @@ function pageProblems(site, pages, page) {
         problems.push(`${page.path}: title is ${meta.title.length} characters (${TITLE_LIMITS.min} to ${TITLE_LIMITS.max}): "${meta.title}"`);
     if (page.description.length < DESCRIPTION_LIMITS.min || page.description.length > DESCRIPTION_LIMITS.max)
         problems.push(`${page.path}: description is ${page.description.length} characters (${DESCRIPTION_LIMITS.min} to ${DESCRIPTION_LIMITS.max})`);
-    if (page.path !== withTrailingSlash(page.path))
-        problems.push(`${page.path}: path must end in a slash`);
+    if (page.path !== sitePath(site, page.path))
+        problems.push(`${page.path}: path must ${site.trailingSlash === false ? "not " : ""}end in a slash`);
     problems.push(...alternateProblems(site, pages, page));
     const ancestors = ancestorProblem(pages, page);
     if (ancestors) {

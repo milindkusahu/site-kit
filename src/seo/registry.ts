@@ -3,7 +3,7 @@ import { buildRouteMetadata, DESCRIPTION_LIMITS, TITLE_LIMITS } from "./metadata
 import { breadcrumbTrail } from "./pages.ts";
 import { pageGraph } from "./structured-data.ts";
 import type { SiteConfig, SitePage } from "./types.ts";
-import { withTrailingSlash } from "./url.ts";
+import { sitePath } from "./url.ts";
 
 function collectIds(value: unknown, defined: Set<string>, referenced: Set<string>): void {
   if (Array.isArray(value)) {
@@ -46,7 +46,7 @@ function pageProblems(site: SiteConfig, pages: readonly SitePage[], page: SitePa
   const meta = buildRouteMetadata(site, page);
   if (meta.title.length < TITLE_LIMITS.min || meta.title.length > TITLE_LIMITS.max) problems.push(`${page.path}: title is ${meta.title.length} characters (${TITLE_LIMITS.min} to ${TITLE_LIMITS.max}): "${meta.title}"`);
   if (page.description.length < DESCRIPTION_LIMITS.min || page.description.length > DESCRIPTION_LIMITS.max) problems.push(`${page.path}: description is ${page.description.length} characters (${DESCRIPTION_LIMITS.min} to ${DESCRIPTION_LIMITS.max})`);
-  if (page.path !== withTrailingSlash(page.path)) problems.push(`${page.path}: path must end in a slash`);
+  if (page.path !== sitePath(site, page.path)) problems.push(`${page.path}: path must ${site.trailingSlash === false ? "not " : ""}end in a slash`);
   problems.push(...alternateProblems(site, pages, page));
   const ancestors = ancestorProblem(pages, page);
   if (ancestors) {

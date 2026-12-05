@@ -1,5 +1,5 @@
 import { pageAlternates, pageLocale } from "./alternates.js";
-import { absoluteUrl } from "./url.js";
+import { siteUrl } from "./url.js";
 export const TITLE_LIMITS = { min: 15, max: 55 };
 export const DESCRIPTION_LIMITS = { min: 70, max: 150 };
 export const DEFAULT_OG_IMAGE = "/og/default.png";
@@ -14,10 +14,10 @@ export function buildRouteMetadata(site, page, options = {}) {
     return {
         title: buildTitle(site, page.title, options.bareTitle === true || page.type === "home"),
         description: page.description,
-        canonical: absoluteUrl(site.origin, options.canonicalPath ?? page.path),
+        canonical: siteUrl(site, options.canonicalPath ?? page.path),
         robots: page.indexable ? "index, follow, max-image-preview:large" : "noindex, follow",
         keywords: page.keywords,
-        ogImage: absoluteUrl(site.origin, options.ogImage ?? DEFAULT_OG_IMAGE),
+        ogImage: siteUrl(site, options.ogImage ?? DEFAULT_OG_IMAGE),
         ogType: isArticle ? "article" : "website",
         lastUpdated: page.lastUpdated,
         locale: pageLocale(site, page),

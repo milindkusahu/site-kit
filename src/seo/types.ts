@@ -22,6 +22,8 @@ export type SiteConfig = {
   readonly contentSignal?: string;
   readonly country?: string;
   readonly whenToUse?: readonly string[];
+  /** false for a site whose live URLs have no trailing slash ("/about"). Default true ("/about/"). */
+  readonly trailingSlash?: boolean;
 };
 
 export type PageType =
