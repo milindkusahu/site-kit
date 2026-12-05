@@ -69,7 +69,7 @@ A `docs/design/references.json` with `"version": 2` adds the craft rules to `sit
 
 The headers include `Link: </llms.txt>; rel="describedby", </sitemap.xml>; rel="sitemap"` on every path, so the site must serve both files (a Next.js site needs its own `/llms.txt` route, e.g. from `seo.llmsTxt()`). A site that doesn't sets `"agentLinks": false` in `site-kit.config.json`, or passes `{ agentLinks: false }` to `securityHeaders()`.
 
-`SITE.whenToUse` (1.14.0+), a list of short jobs the site is right for, adds a "When to use" section to `llms.txt` above the page list. The manifest has `"id": "/"`.
+`SITE.whenToUse` (1.14.0+), a list of short jobs the site is right for, adds a "When to use" section to `llms.txt` above the page list. `SITE.agentNotes` (1.29.0+) adds a "Notes for agents" list after it (no API, link to a page instead). The manifest has `"id": "/"`.
 
 ### Image input (1.8.0+)
 

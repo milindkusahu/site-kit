@@ -46,6 +46,13 @@ describe("createSeo", () => {
     expect(withUses).toContain("## When to use\n\n- Joining photos into one image\n\n## Pages");
   });
 
+  it("adds Notes for agents after When to use only when the site gives them", () => {
+    const pages = [page("/", { type: "home" })];
+    expect(createSeo(site, pages).llmsTxt()).not.toContain("## Notes for agents");
+    const withNotes = createSeo({ ...site, whenToUse: ["Resizing a photo"], agentNotes: ["There is no API."] }, pages).llmsTxt();
+    expect(withNotes).toContain("## When to use\n\n- Resizing a photo\n\n## Notes for agents\n\n- There is no API.\n\n## Pages");
+  });
+
   it("passes a valid registry", () => {
     const seo = createSeo(site, [page("/", { type: "home" }), page("/a/", { type: "howto" }), page("/b/", { type: "about" })]);
     expect(seo.problems()).toEqual([]);

@@ -33,11 +33,15 @@ export function robotsTxt(site: SiteConfig): string {
   return `User-agent: *\nAllow: /\nDisallow: /offline/\nContent-Signal: ${site.contentSignal?.trim() || DEFAULT_CONTENT_SIGNAL}\n\nSitemap: ${siteUrl(site, "/sitemap.xml")}\n`;
 }
 
+function listSection(heading: string, items: readonly string[] = []): string {
+  return items.length > 0 ? `## ${heading}\n\n${items.map((item) => `- ${item}`).join("\n")}\n\n` : "";
+}
+
 export function llmsTxt(site: SiteConfig, pages: readonly SitePage[]): string {
   const lines = indexable(pages).map((p) => `- [${p.title}](${siteUrl(site, p.path)}): ${p.description}`);
-  const uses = site.whenToUse ?? [];
-  const whenToUse = uses.length > 0 ? `## When to use\n\n${uses.map((use) => `- ${use}`).join("\n")}\n\n` : "";
-  return `# ${site.name}\n\n> ${site.description}\n\n${whenToUse}## Pages\n\n${lines.join("\n")}\n`;
+  const whenToUse = listSection("When to use", site.whenToUse);
+  const notes = listSection("Notes for agents", site.agentNotes);
+  return `# ${site.name}\n\n> ${site.description}\n\n${whenToUse}${notes}## Pages\n\n${lines.join("\n")}\n`;
 }
 
 export function webManifest(site: SiteConfig): string {
