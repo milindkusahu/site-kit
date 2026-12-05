@@ -65,9 +65,26 @@ export function workflowProblems(text) {
   return problems;
 }
 
-/** Problems in every workflow under <root>/.github/workflows. */
+/**
+ * Dependabot rebases its open PRs whenever main changes, and each rebase reruns every PR workflow.
+ * On 2026-12-05 that spent about 700 minutes in one day on one repo. Every update entry needs
+ * `rebase-strategy: disabled`.
+ */
+export function dependabotProblems(text) {
+  const all = lines(text);
+  const starts = all.map((l, i) => (l.body.startsWith("- package-ecosystem:") ? i : -1)).filter((i) => i >= 0);
+  return starts
+    .filter((start) => !stepLines(all, start).some((l) => /^rebase-strategy:\s*["']?disabled/.test(l.body)))
+    .map((start) => ({ line: start + 1, message: "Dependabot entry without rebase-strategy: disabled: it rebases its PRs on every push to main and each rebase reruns CI" }));
+}
+
+const readIf = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
+
+/** Problems in every workflow under <root>/.github/workflows, and in <root>/.github/dependabot.yml. */
 export function scanWorkflows(root) {
   const dir = path.join(root, ".github", "workflows");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).flatMap((f) => workflowProblems(readFileSync(path.join(dir, f), "utf8")).map((p) => ({ file: `.github/workflows/${f}`, ...p })));
+  const workflows = existsSync(dir) ? readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)) : [];
+  const found = workflows.flatMap((f) => workflowProblems(readFileSync(path.join(dir, f), "utf8")).map((p) => ({ file: `.github/workflows/${f}`, ...p })));
+  const dependabot = readIf(path.join(root, ".github", "dependabot.yml"));
+  return dependabot === null ? found : [...found, ...dependabotProblems(dependabot).map((p) => ({ file: ".github/dependabot.yml", ...p }))];
 }

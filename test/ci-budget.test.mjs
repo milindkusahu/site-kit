@@ -55,3 +55,19 @@ describe("workflowProblems, step keys on the dash line", () => {
     expect(workflowProblems(text)).toEqual([]);
   });
 });
+
+describe("dependabotProblems", () => {
+  const entry = (extra) => `  - package-ecosystem: bun\n    directory: /\n    schedule:\n      interval: monthly\n${extra}`;
+  it("fails an update entry that lets Dependabot rebase its PRs on every push (2026-12-05: about 700 minutes in a day)", async () => {
+    const { dependabotProblems } = await import("../checks/ci-budget.mjs");
+    const problems = dependabotProblems(`version: 2\nupdates:\n${entry("")}${entry("    rebase-strategy: disabled\n")}`);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.message).toMatch(/rebase-strategy: disabled/);
+    expect(problems[0]?.line).toBe(3);
+  });
+
+  it("passes when every entry has rebasing off", async () => {
+    const { dependabotProblems } = await import("../checks/ci-budget.mjs");
+    expect(dependabotProblems(`version: 2\nupdates:\n${entry("    rebase-strategy: disabled\n")}`)).toEqual([]);
+  });
+});
