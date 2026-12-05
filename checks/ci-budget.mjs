@@ -46,7 +46,8 @@ function stepStart(all, usesIndex) {
 }
 
 function uploadProblems(step, line) {
-  const text = step.map((l) => l.body).join("\n");
+  // A step's first key may share the dash line (`- if: failure()`), so read it without the dash.
+  const text = step.map((l) => l.body.replace(/^- /, "")).join("\n");
   const problems = [];
   const days = Number(text.match(/retention-days:\s*(\d+)/)?.[1]);
   if (!(days >= 1 && days <= MAX_RETENTION_DAYS)) problems.push({ line, message: `artifact upload without retention-days of 1 to ${MAX_RETENTION_DAYS}: the default keeps it 90 days and fills the 500 MB storage cap` });

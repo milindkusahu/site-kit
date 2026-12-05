@@ -48,3 +48,10 @@ describe("workflowProblems", () => {
     expect(workflowProblems(text)).toHaveLength(2);
   });
 });
+
+describe("workflowProblems, step keys on the dash line", () => {
+  it("reads `- if: failure()` written on the step's first line (quickvideocutter_com)", () => {
+    const text = `${head("on: pull_request")}      - if: failure()\n        uses: actions/upload-artifact@v4\n        with:\n          name: report\n          path: test-results/\n          retention-days: 7\n`;
+    expect(workflowProblems(text)).toEqual([]);
+  });
+});
