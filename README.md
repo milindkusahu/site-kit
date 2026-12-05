@@ -43,6 +43,10 @@ Chrome headings (1.26.2+): `site-kit audit` rule `onpage/chrome-heading` checks 
 
 Dependency graph (1.26.1+): `site-kit deps` cruises every folder in `sourceDirs` that exists, not only `src`, so a project that keeps `components/` or `lib/` at the root (adopted sites) resolves its `@/...` imports and has those folders checked too.
 
+Several token files (1.32.0+): `tokensFile` may be a list. Every listed file may hold literal colours, weights, radii and shadows, and a `--color-*` token defined in any of them counts as defined. Use it when the palette is generated into its own file (a pasted Subframe theme and its generated output) beside the app's semantic tokens.
+
+UI component folders (1.32.0+): `uiDirs` (default `[]`) lists folders whose files skip only the inline-class count (`maxInlineClasses`), for regenerable component libraries such as `components/ui` from shadcn, whose variant maps are long class lists by design. Colours, tokens, banned classes and every other rule still apply there.
+
 Vendored folders (1.21.0+): `ignoreDirs` (default `[]`) lists folders inside `sourceDirs` that `site-kit rules` skips, such as a third-party engine copied into `src/lib/engine` that the project never edits. Use it only for code that has its own tests and is never changed in the project. `site-kit secrets` still scans these folders, and the project's ESLint config should ignore the same folders.
 
 Paragraph limits (1.12.0+): `maxParagraphWords` (default 30) and `maxLedeWords` (55) apply to Markdown in `contentDirs` (`site-kit rules`) and to every indexable page `site-kit audit` crawls; `maxAnswerWords` (60) is read by the audit only. In the audit, the first paragraph of the main content and any `p.lede` are ledes, and paragraphs inside `<details>` or an element with `data-answer` (FAQ and featured-snippet answers) are answers. The first paragraph on a `home` or `tool` page is the hero tagline, which stays at 25 words. Before 1.12.0 the audit ignored the config and used 30 for everything after the first paragraph.

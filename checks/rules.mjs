@@ -21,8 +21,13 @@ const report = (file, text, index, message) => problems.push(`${rel(file)}:${lin
 const ignored = config.ignoreDirs.map((d) => `${d.replace(/\/+$/, "")}/`);
 const isIgnored = (f) => ignored.some((d) => rel(f).startsWith(d));
 const sourceFiles = config.sourceDirs.flatMap((d) => walk(path.join(root, d))).filter((f) => /\.(tsx?|jsx?|mjs|astro|css|mdx?|json|html)$/.test(f) && !isIgnored(f));
-const tokensFile = path.join(root, config.tokensFile);
-const tokensText = readFileSync(tokensFile, "utf8");
+const tokenPaths = [config.tokensFile].flat();
+const tokensName = tokenPaths.join(", ");
+const tokenFiles = tokenPaths.map((p) => path.join(root, p));
+const isTokenFile = (f) => tokenFiles.includes(f);
+const tokensText = tokenFiles.map((f) => readFileSync(f, "utf8")).join("\n");
+const uiDirs = config.uiDirs.map((d) => `${d.replace(/\/+$/, "")}/`);
+const isUi = (f) => uiDirs.some((d) => rel(f).startsWith(d));
 const definedTokens = new Set([...tokensText.matchAll(/(--color-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
 
 function selectorBefore(text, index) {
@@ -70,31 +75,31 @@ for (const file of sourceFiles) {
     report(file, text, m.index, "overscroll-behavior: contain traps the mouse wheel. Use it only on an open modal dialog (a selector with :modal or ::backdrop), where the page behind is inert.");
   }
 
-  if (file !== tokensFile && /\.(css|tsx|jsx|astro)$/.test(r)) {
-    for (const m of text.matchAll(hexColor)) report(file, text, m.index, `Hard-coded colour ${m[0]}. Use a token from ${config.tokensFile}.`);
-    for (const m of text.matchAll(fnColor)) report(file, text, m.index, `Hard-coded colour ${m[0]}...). Use a token from ${config.tokensFile}.`);
+  if (!isTokenFile(file) && /\.(css|tsx|jsx|astro)$/.test(r)) {
+    for (const m of text.matchAll(hexColor)) report(file, text, m.index, `Hard-coded colour ${m[0]}. Use a token from ${tokensName}.`);
+    for (const m of text.matchAll(fnColor)) report(file, text, m.index, `Hard-coded colour ${m[0]}...). Use a token from ${tokensName}.`);
   }
 
-  if (file !== tokensFile && /\.(css|astro)$/.test(r)) {
+  if (!isTokenFile(file) && /\.(css|astro)$/.test(r)) {
     for (const m of text.matchAll(literalStyle)) {
-      report(file, text, m.index, `Literal ${m[1]}: ${m[2].trim()}. Use a token from ${config.tokensFile} (add one for light and dark if it's missing).`);
+      report(file, text, m.index, `Literal ${m[1]}: ${m[2].trim()}. Use a token from ${tokensName} (add one for light and dark if it's missing).`);
     }
   }
 
   if (config.spacingScale && /\.(css|astro)$/.test(r)) {
     for (const m of text.matchAll(spacingDecl)) {
       const literal = m[2].replace(/var\([^)]*\)/g, " ").match(literalLength)?.find((v) => !HAIRLINE.has(v.replace(/^-/, "")));
-      if (literal) report(file, text, m.index, `Literal spacing ${m[1]}: ${m[2].trim()}. Use var(--space-N) from ${config.tokensFile}, so every gap sits on one scale.`);
+      if (literal) report(file, text, m.index, `Literal spacing ${m[1]}: ${m[2].trim()}. Use var(--space-N) from ${tokensName}, so every gap sits on one scale.`);
     }
     for (const m of text.matchAll(spaceUse)) {
-      if (!definedSpace.has(m[1])) report(file, text, m.index, `${m[1]} isn't on the spacing scale in ${config.tokensFile}.`);
+      if (!definedSpace.has(m[1])) report(file, text, m.index, `${m[1]} isn't on the spacing scale in ${tokensName}.`);
     }
   }
 
   if (/\.(tsx|jsx|astro)$/.test(r)) {
     for (const m of text.matchAll(classAttr)) {
       const tokens = classTokens(m[1] ?? m[2] ?? m[3] ?? "");
-      if (tokens.length > config.maxInlineClasses) {
+      if (tokens.length > config.maxInlineClasses && !isUi(file)) {
         report(file, text, m.index, `${tokens.length} inline classes. More than ${config.maxInlineClasses} go in a co-located .module.css (or a scoped <style>).`);
       }
       for (const t of tokens.filter((t) => bannedClass.test(t))) report(file, text, m.index, `Class '${t}' bypasses the tokens. Use a token in CSS instead.`);
@@ -102,12 +107,12 @@ for (const file of sourceFiles) {
   }
   if (/\.css$/.test(r)) {
     for (const m of text.matchAll(applyLine)) {
-      for (const t of classTokens(m[1]).filter((t) => bannedClass.test(t))) report(file, text, m.index, `@apply '${t}' bypasses the tokens. Use var(--...) from ${config.tokensFile}.`);
+      for (const t of classTokens(m[1]).filter((t) => bannedClass.test(t))) report(file, text, m.index, `@apply '${t}' bypasses the tokens. Use var(--...) from ${tokensName}.`);
     }
   }
 
   for (const m of text.matchAll(tokenUse)) {
-    if (!definedTokens.has(m[1])) report(file, text, m.index, `${m[1]} isn't defined in ${config.tokensFile}. Use an existing token or add it for light and dark.`);
+    if (!definedTokens.has(m[1])) report(file, text, m.index, `${m[1]} isn't defined in ${tokensName}. Use an existing token or add it for light and dark.`);
   }
   for (const m of text.matchAll(tailwindToken)) {
     if (!definedTokens.has(`--color-${m[1]}`)) report(file, text, m.index, `Tailwind colour '${m[0]}' uses --color-${m[1]}, which isn't a token.`);

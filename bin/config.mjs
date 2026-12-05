@@ -6,6 +6,7 @@ export const DEFAULTS = {
   tokensFile: "src/styles/tokens.css",
   sourceDirs: ["src", "content"],
   ignoreDirs: [],
+  uiDirs: [],
   contentDirs: ["content", "src/content"],
   chromeDirs: [],
   maxLedeWords: 55,

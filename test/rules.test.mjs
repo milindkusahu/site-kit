@@ -104,3 +104,61 @@ describe("site-kit rules: overscroll-behavior", () => {
   });
 });
 
+
+describe("site-kit rules: several token files (1.32.0+)", () => {
+  function themed(config, files) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "rules-tokens-"));
+    mkdirSync(path.join(dir, "src", "styles"), { recursive: true });
+    writeFileSync(path.join(dir, "site-kit.config.json"), JSON.stringify({ tokensFile: "src/styles/app.css", ...config }));
+    writeFileSync(path.join(dir, "src", "styles", "app.css"), ":root { --color-fg: var(--color-neutral-900); }\n");
+    writeFileSync(path.join(dir, "src", "styles", "palette.css"), "@theme { --color-neutral-900: rgb(23 23 23); }\n");
+    for (const [name, text] of Object.entries(files)) writeFileSync(path.join(dir, name), text);
+    return spawnSync(process.execPath, [cli, "rules"], { cwd: dir, encoding: "utf8" });
+  }
+
+  it("fails a palette file and its tokens when only one token file is named", () => {
+    const run = themed({}, {});
+    expect(run.stderr).toContain("src/styles/palette.css:1  Hard-coded colour");
+    expect(run.stderr).toContain("--color-neutral-900 isn't defined in src/styles/app.css");
+  });
+
+  it("accepts literals in, and tokens from, every listed file", () => {
+    const run = themed({ tokensFile: ["src/styles/app.css", "src/styles/palette.css"] }, {});
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
+  });
+
+  it("still fails a literal colour or an undefined token outside the listed files", () => {
+    const run = themed({ tokensFile: ["src/styles/app.css", "src/styles/palette.css"] }, { "src/card.css": ".c { color: #123456; background: var(--color-nope); }\n" });
+    expect(run.stderr).toContain("src/card.css:1  Hard-coded colour #123456. Use a token from src/styles/app.css, src/styles/palette.css.");
+    expect(run.stderr).toContain("--color-nope isn't defined in src/styles/app.css, src/styles/palette.css");
+  });
+});
+
+describe("site-kit rules: uiDirs (1.32.0+)", () => {
+  function ui(config, text) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "rules-ui-"));
+    mkdirSync(path.join(dir, "src", "styles"), { recursive: true });
+    mkdirSync(path.join(dir, "src", "ui"), { recursive: true });
+    writeFileSync(path.join(dir, "site-kit.config.json"), JSON.stringify(config));
+    writeFileSync(path.join(dir, "src", "styles", "tokens.css"), ":root { --color-fg: currentColor; }\n");
+    writeFileSync(path.join(dir, "src", "ui", "menu.tsx"), text);
+    return spawnSync(process.execPath, [cli, "rules"], { cwd: dir, encoding: "utf8" });
+  }
+  const long = 'export const M = () => <span className="a b c d e f" />;\n';
+
+  it("fails a long inline class list by default", () => {
+    expect(ui({}, long).stderr).toContain("src/ui/menu.tsx:1  6 inline classes");
+  });
+
+  it("skips only the class count in a folder listed in uiDirs", () => {
+    expect(ui({ uiDirs: ["src/ui/"] }, long).status).toBe(0);
+  });
+
+  it("still checks colours and banned classes in a uiDirs folder", () => {
+    const run = ui({ uiDirs: ["src/ui"] }, 'export const M = () => <span className="a b c d rounded-lg" style={{ color: "#abcdef" }} />;\n');
+    expect(run.stderr).toContain("Class 'rounded-lg' bypasses the tokens");
+    expect(run.stderr).toContain("Hard-coded colour #abcdef");
+    expect(run.stderr).not.toContain("inline classes");
+  });
+});
