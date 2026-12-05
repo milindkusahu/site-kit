@@ -10,6 +10,10 @@ export function meta(root, selector, attr = "content") {
   return root.querySelector(selector)?.getAttribute(attr) ?? null;
 }
 
+export function isNoindex(page) {
+  return (meta(page.root, 'meta[name="robots"]') ?? "").includes("noindex");
+}
+
 export const NOT_CONTENT = "nav, aside, footer, header, script, style, noscript, template, [data-tool], [data-ad-slot], [aria-hidden=true]";
 
 export function mainText(main) {

@@ -1,5 +1,5 @@
 import { fetchRaw, follow } from "./fetch.mjs";
-import { jsonLd, meta, parsePage, walkJson } from "./html.mjs";
+import { isNoindex, jsonLd, meta, parsePage, walkJson } from "./html.mjs";
 
 export async function checkSoft404(ctx) {
   const probe = new URL(`/audit-missing-page-${Date.now()}/`, ctx.base).href;
@@ -44,7 +44,8 @@ export async function loadSitemap(ctx) {
 export function checkHead(ctx, page) {
   const { root, url } = page;
   const canonical = meta(root, 'link[rel="canonical"]', "href");
-  const expected = ctx.productionUrl(url);
+  // A noindex page may point its canonical at the page it duplicates (pagination page 2+).
+  const expected = isNoindex(page) ? null : ctx.productionUrl(url);
   if (!canonical) ctx.fail("tech/canonical", url, "No canonical link.");
   else if (!/^https:\/\//.test(canonical) || canonical.includes("?")) ctx.fail("tech/canonical", url, `Canonical must be absolute https with no query: ${canonical}`);
   else if (expected && canonical !== expected) ctx.fail("tech/canonical", url, `Canonical ${canonical} isn't this page (${expected}).`);

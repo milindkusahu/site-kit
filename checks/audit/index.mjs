@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { checkBrief, checkExternalLinks, checkInternalLinkNearTop } from "./content.mjs";
 import { fetchRaw, follow, isPreviewHost, makeMapper } from "./fetch.mjs";
-import { meta, parsePage } from "./html.mjs";
+import { isNoindex, parsePage } from "./html.mjs";
 import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, checkLinks, checkParagraphs, checkPlaceholders, checkTitleAndDescription } from "./onpage.mjs";
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
@@ -75,10 +75,6 @@ async function crawl(ctx, seeds) {
 
 function pageType(page) {
   return page.root.querySelector("main")?.getAttribute("data-page-type") ?? "unknown";
-}
-
-function isNoindex(page) {
-  return (meta(page.root, 'meta[name="robots"]') ?? "").includes("noindex");
 }
 
 async function checkPage(ctx, page, plan) {
