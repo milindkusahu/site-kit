@@ -1,6 +1,6 @@
 {
   "name": "@milindkusahu/site-kit",
-  "version": "1.26.1",
+  "version": "1.26.2",
   "description": "Shared SEO core, quality checks, security headers and test helpers for Next.js and Astro sites.",
   "type": "module",
   "license": "MIT",

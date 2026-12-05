@@ -39,6 +39,8 @@ Each project has a `site-kit.config.json` at its root:
 }
 ```
 
+Chrome headings (1.26.2+): `site-kit audit` rule `onpage/chrome-heading` checks the site's own header and footer and every `nav`. A `<header>` or `<footer>` inside `main`, `article`, `section` or `aside` belongs to that content (a page intro holding the `h1`, an article byline) and may hold a heading. Before 1.26.2 it failed every page whose intro was a `<header>`.
+
 Dependency graph (1.26.1+): `site-kit deps` cruises every folder in `sourceDirs` that exists, not only `src`, so a project that keeps `components/` or `lib/` at the root (adopted sites) resolves its `@/...` imports and has those folders checked too.
 
 Vendored folders (1.21.0+): `ignoreDirs` (default `[]`) lists folders inside `sourceDirs` that `site-kit rules` skips, such as a third-party engine copied into `src/lib/engine` that the project never edits. Use it only for code that has its own tests and is never changed in the project. `site-kit secrets` still scans these folders, and the project's ESLint config should ignore the same folders.

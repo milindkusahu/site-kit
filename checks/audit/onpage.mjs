@@ -61,10 +61,17 @@ export function checkHeadings(ctx, page) {
     const curr = all[i];
     if (prev && curr && curr.level > prev.level + 1) ctx.fail("onpage/heading-skip", page.url, `h${prev.level} followed by h${curr.level} ("${curr.text}").`);
   }
-  for (const chrome of page.root.querySelectorAll("header, footer, nav")) {
+  for (const chrome of siteChrome(page.root)) {
     if (chrome.querySelector("h1, h2, h3, h4, h5, h6")) ctx.fail("onpage/chrome-heading", page.url, `A heading inside <${chrome.tagName.toLowerCase()}>.`);
   }
   return h1s[0]?.text ?? "";
+}
+
+const SECTIONING = "main, article, section, aside";
+
+function siteChrome(root) {
+  const scoped = (el) => el.tagName !== "NAV" && el.parentNode?.closest?.(SECTIONING);
+  return root.querySelectorAll("header, footer, nav").filter((el) => !scoped(el));
 }
 
 const CONTENT_IMAGE = /\.(webp|avif|svg)(\?|$)/i;
