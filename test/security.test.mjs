@@ -5,7 +5,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { headerOptions } from "../bin/config.mjs";
 import { scanRepo, scanText } from "../checks/secrets.mjs";
-import { headerProblems, headersFile, securityHeaders } from "../headers/security.mjs";
+import { createHash } from "node:crypto";
+import { headerProblems, headersFile, inlineScriptHashes, securityHeaders } from "../headers/security.mjs";
 
 const fake = (...parts) => parts.join("");
 
@@ -79,8 +80,9 @@ describe("secret scanner", () => {
   });
 });
 
+const asHeaders = (list) => new Headers(list.map((h) => [h.key, h.value]));
+
 describe("security headers", () => {
-  const asHeaders = (list) => new Headers(list.map((h) => [h.key, h.value]));
 
   it("ships a policy the audit accepts, with or without ads", () => {
     expect(headerProblems(asHeaders(securityHeaders()))).toEqual([]);
@@ -139,6 +141,40 @@ describe("security headers", () => {
     expect(file.startsWith("/*\n")).toBe(true);
     expect(file).toContain("  Content-Security-Policy: ");
     expect(file).toContain("immutable");
+  });
+});
+
+describe("script hashes", () => {
+  const sha = (body) => `sha256-${createHash("sha256").update(body, "utf8").digest("base64")}`;
+  const theme = 'try{document.documentElement.dataset.theme="dark"}catch(e){}';
+  const island = "(function(){self.Astro=self.Astro||{}})();";
+
+  it("hashes each inline script once, exactly as written, and skips external, data and empty scripts", () => {
+    const html = [
+      `<script>${theme}</script>`,
+      `<script type="module">${island}</script>`,
+      `<script>${theme}</script>`,
+      '<script type="module" src="/_astro/a.js"></script>',
+      '<script type="application/ld+json">{"@type":"WebPage"}</script>',
+      '<script type="speculationrules">{"prefetch":[]}</script>',
+      "<script></script>",
+    ].join("\n");
+    expect(inlineScriptHashes(html)).toEqual([sha(theme), sha(island)].sort());
+  });
+
+  it("hashes non-ASCII script text as UTF-8, the way browsers do", () => {
+    expect(inlineScriptHashes("<script>let s=\"✍︎\"</script>")).toEqual([sha('let s="✍︎"')]);
+  });
+
+  it("adds the hashes to script-src and nowhere else, and the audit still accepts the policy", () => {
+    const hashes = [sha(theme), sha(island)];
+    const list = securityHeaders({ scriptHashes: hashes });
+    const policy = list.find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    const scriptSrc = policy.match(/script-src ([^;]+)/)?.[1] ?? "";
+    expect(scriptSrc).toContain(`'${hashes[0]}' '${hashes[1]}'`);
+    expect(policy.match(/sha256-/g)).toHaveLength(2);
+    expect(headerProblems(asHeaders(list))).toEqual([]);
+    expect(securityHeaders().find((h) => h.key === "Content-Security-Policy")?.value).not.toContain("sha256-");
   });
 });
 

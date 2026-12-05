@@ -53,6 +53,8 @@ Title and description lengths (1.13.0+): `minTitleChars` (15), `maxTitleChars` (
 
 Sitemap indexes (1.13.0+): when `/sitemap.xml` is a `<sitemapindex>`, `site-kit audit` fetches each child sitemap from the audit base URL (the same path as the `<loc>`, since the locs carry the production origin), collects the page URLs from all of them and removes duplicates. One level of nesting is read. A child that doesn't return 200 is reported as `tech/sitemap`, naming that child.
 
+Script hashes (1.31.0+): a static site with no per-request nonce can make its CSP strict with `securityHeaders({ scriptHashes })`. `inlineScriptHashes(html)` from `@milindkusahu/site-kit/headers` returns the `sha256-...` of every inline executable script in a page (not `src=` scripts, JSON-LD, JSON or speculation rules). Collect them from every built page after the build and write the headers file from them, so a changed inline script changes its hash on the next build. Browsers that read a hash ignore `'unsafe-inline'`, which stays only for very old ones. An inline event handler attribute (`onload="..."`) is not covered and is blocked.
+
 `headersFile` is for Astro on Cloudflare. Next.js projects leave it out and call `securityHeaders()` from `next.config.ts`.
 
 `spacingScale` (1.6.0+, off by default) makes `site-kit rules` fail any literal `margin`, `padding` or `gap` length in CSS and Astro files, the tokens file included (1.11.0+: before that a site whose styles all lived in the tokens file passed unchecked; defining `--space-*` and other custom properties there is fine). Spacing uses `var(--space-N)` from the tokens file; `0`, `auto`, percentages and 1 or 2 px hairlines are allowed. Each `--space-` token used must be defined in the tokens file.

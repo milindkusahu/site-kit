@@ -1,10 +1,14 @@
+import { createHash } from "node:crypto";
+
 const ANALYTICS = ["https://www.googletagmanager.com", "https://*.google-analytics.com", "https://*.analytics.google.com"];
 // @see https://developers.google.com/tag-platform/security/guides/csp
 const ANALYTICS_BEACONS = ["https://*.googletagmanager.com", "https://*.g.doubleclick.net", "https://www.google.com"];
 
-function csp({ dev = false, ads = "none", analytics = false, wasm = false } = {}) {
+const quoted = (hashes) => hashes.map((h) => `'${h}'`);
+
+function csp({ dev = false, ads = "none", analytics = false, wasm = false, scriptHashes = [] } = {}) {
   const adsOn = ads !== "none" && ads !== "placeholder";
-  const scripts = ["'self'", "'unsafe-inline'", ...(dev ? ["'unsafe-eval'"] : []), ...(wasm && !dev ? ["'wasm-unsafe-eval'"] : []), ...(analytics ? ANALYTICS : []), ...(adsOn ? ["https:"] : [])];
+  const scripts = ["'self'", "'unsafe-inline'", ...quoted(scriptHashes), ...(dev ? ["'unsafe-eval'"] : []), ...(wasm && !dev ? ["'wasm-unsafe-eval'"] : []), ...(analytics ? ANALYTICS : []), ...(adsOn ? ["https:"] : [])];
   const connect = ["'self'", ...(analytics ? [...ANALYTICS, ...ANALYTICS_BEACONS] : []), ...(adsOn ? ["https:"] : []), ...(dev ? ["ws:"] : [])];
   return [
     "default-src 'self'",
@@ -34,6 +38,18 @@ export function securityHeaders(options = {}) {
     { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
     ...(options.agentLinks === false ? [] : [{ key: "Link", value: '</llms.txt>; rel="describedby"; type="text/markdown", </sitemap.xml>; rel="sitemap"; type="application/xml"' }]),
   ];
+}
+
+const NOT_SCRIPT = /\btype\s*=\s*["']?(application\/(ld\+)?json|text\/(template|html|plain)|speculationrules)/i;
+
+// Browsers that understand a hash ignore 'unsafe-inline', so listing every inline script's hash makes the policy strict.
+export function inlineScriptHashes(html) {
+  const hashes = new Set();
+  for (const [, attrs, body] of html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)) {
+    if (/\ssrc\s*=/i.test(attrs ?? "") || NOT_SCRIPT.test(attrs ?? "") || body === "") continue;
+    hashes.add(`sha256-${createHash("sha256").update(body, "utf8").digest("base64")}`);
+  }
+  return [...hashes].sort();
 }
 
 export function headersFile(options = {}) {
