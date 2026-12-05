@@ -50,6 +50,13 @@ const spaceUse = /var\(\s*(--space-[a-z0-9-]+)/g;
 const tailwindToken = /\b(?:bg|text|border|ring|outline|fill|stroke|from|to|via|divide|placeholder|decoration|shadow|accent|caret)-((?:bg|surface|surface-2|line|fg|muted|brand|brand-fill|accent-2|on-accent|error|accent|foreground|background|border|primary)(?![\w-]))/g;
 
 const literalStyle = /\b(font-size|font-weight|border-radius|box-shadow)\s*:\s*(?=\S)(?!var\(|inherit|initial|unset|0\s*;|none\s*;|100%)([^;}"'\n]+)/g;
+// A fluid value (min/max/clamp) passes when every fixed length in it is a
+// token: what's left once plain var(--x) references are removed may hold
+// only fluid units (cqw, vw, ...), unitless numbers and operators.
+const fluidFn = /^(?:min|max|clamp)\(/;
+const plainVar = /var\(\s*--[\w-]+\s*\)/g;
+const fixedLength = /\d(?:px|rem|em|pt|ch|ex)\b/;
+const fluidFromTokens = (value) => fluidFn.test(value) && !fixedLength.test(value.replace(plainVar, " "));
 const bannedClass =
   /^(?:[a-z0-9-]+:)*(?:text-(?:xs|sm|base|lg|xl|[2-9]xl)|rounded(?:-[a-z0-9]+)*|(?:bg|text|border|ring|outline|fill|stroke|from|to|via|divide|decoration|shadow|accent|caret|placeholder)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white)(?:-\d+)?(?:\/\d+)?)$/;
 const classAttr = /\b(?:className|class)=(?:"([^"]*)"|'([^']*)'|\{\s*`([^`]*)`\s*\})/g;
@@ -82,6 +89,7 @@ for (const file of sourceFiles) {
 
   if (!isTokenFile(file) && /\.(css|astro)$/.test(r)) {
     for (const m of text.matchAll(literalStyle)) {
+      if (fluidFromTokens(m[2].trim())) continue;
       report(file, text, m.index, `Literal ${m[1]}: ${m[2].trim()}. Use a token from ${tokensName} (add one for light and dark if it's missing).`);
     }
   }

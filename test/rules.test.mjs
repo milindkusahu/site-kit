@@ -162,3 +162,30 @@ describe("site-kit rules: uiDirs (1.32.0+)", () => {
     expect(run.stderr).not.toContain("inline classes");
   });
 });
+
+describe("site-kit rules: fluid sizes built from tokens", () => {
+  const css = (decl) => ({ "src/styles/wordmark.css": `.mark { ${decl} }\n` });
+
+  it("passes a min()/clamp() whose fixed bounds are tokens and whose fluid part is a container unit", () => {
+    const run = project(css("font-size: min(clamp(var(--text-mark-min), 16cqw, var(--text-mark-max)), calc(var(--mark-cqw) * 1cqw));"));
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
+  });
+
+  it("passes a clamp() of tokens and viewport units", () => {
+    expect(project(css("font-size: clamp(var(--text-lg), 2vw + var(--text-sm), var(--text-2xl));")).status).toBe(0);
+  });
+
+  it("still fails a min()/clamp() with a literal length in it", () => {
+    const run = project(css("font-size: min(clamp(3rem, 16cqw, 11rem), calc(var(--mark-cqw) * 1cqw));"));
+    expect(run.stderr).toContain("Literal font-size: min(clamp(3rem");
+  });
+
+  it("still fails a literal length hidden in a var() fallback", () => {
+    expect(project(css("font-size: clamp(var(--a, 12px), 2vw, var(--b));")).stderr).toContain("Literal font-size");
+  });
+
+  it("still fails a plain literal size", () => {
+    expect(project(css("font-size: 13px;")).stderr).toContain("Literal font-size: 13px");
+  });
+});
