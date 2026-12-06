@@ -106,6 +106,17 @@ describe("security headers", () => {
     expect(securityHeaders({ dev: true }).find((h) => h.key === "Content-Security-Policy")?.value).toContain("unsafe-eval");
   });
 
+  it("frames only the https origins a site names, and nothing else", () => {
+    const csp = (options) => securityHeaders(options).find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    expect(csp({ frames: ["https://www.youtube-nocookie.com"] })).toContain("frame-src https://www.youtube-nocookie.com;");
+    expect(csp({ frames: [] })).toContain("frame-src 'none'");
+    expect(csp({ ads: "adsense", frames: ["https://www.youtube-nocookie.com"] })).toContain("frame-src https:;");
+    expect(() => securityHeaders({ frames: ["*"] })).toThrow(/https origin/);
+    expect(() => securityHeaders({ frames: ["http://a.com"] })).toThrow(/https origin/);
+    expect(headerProblems(asHeaders(securityHeaders({ frames: ["https://www.youtube-nocookie.com"] })))).toEqual([]);
+    expect(headerOptions({ frames: ["https://www.youtube-nocookie.com"] }, {}).frames).toEqual(["https://www.youtube-nocookie.com"]);
+  });
+
   it("allows WebAssembly only when a site asks for it, never general eval", () => {
     const wasm = securityHeaders({ wasm: true }).find((h) => h.key === "Content-Security-Policy")?.value ?? "";
     expect(wasm).toContain("'wasm-unsafe-eval'");

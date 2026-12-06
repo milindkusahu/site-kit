@@ -59,6 +59,8 @@ Title and description lengths (1.13.0+): `minTitleChars` (15), `maxTitleChars` (
 
 Sitemap indexes (1.13.0+): when `/sitemap.xml` is a `<sitemapindex>`, `site-kit audit` fetches each child sitemap from the audit base URL (the same path as the `<loc>`, since the locs carry the production origin), collects the page URLs from all of them and removes duplicates. One level of nesting is read. A child that doesn't return 200 is reported as `tech/sitemap`, naming that child.
 
+Frames (1.38.0+): `frame-src` is `'none'` unless ads are on. A page that embeds a player names its origins: `"frames": ["https://www.youtube-nocookie.com"]` in `site-kit.config.json`, or `securityHeaders({ frames })`. Each entry must be an https origin; anything else (`*`, `http:`, a path) throws.
+
 Script hashes (1.31.0+): a static site with no per-request nonce can make its CSP strict with `securityHeaders({ scriptHashes })`. `inlineScriptHashes(html)` from `@milindkusahu/site-kit/headers` returns the `sha256-...` of every inline executable script in a page (not `src=` scripts, JSON-LD, JSON or speculation rules). It loads `node:crypto` only when called (1.32.1+; 1.31.0 and 1.32.0 imported it at the top, which stops a Worker that imports `headers` from starting). Collect them from every built page after the build and write the headers file from them, so a changed inline script changes its hash on the next build. Browsers that read a hash ignore `'unsafe-inline'`, which stays only for very old ones. An inline event handler attribute (`onload="..."`) is not covered and is blocked.
 
 `headersFile` is for Astro on Cloudflare. Next.js projects leave it out and call `securityHeaders()` from `next.config.ts`.

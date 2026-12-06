@@ -1,5 +1,5 @@
-/** agentLinks: false leaves out the Link header that points agents at /llms.txt and /sitemap.xml (default true). wasm: true adds 'wasm-unsafe-eval' to script-src, for WebAssembly such as the HEIC decoder in site-kit/image/heic. scriptHashes (`sha256-...`, from inlineScriptHashes) are added to script-src; browsers that read them ignore 'unsafe-inline'. */
-export type HeaderOptions = { dev?: boolean; ads?: string; analytics?: boolean; agentLinks?: boolean; wasm?: boolean; scriptHashes?: readonly string[] };
+/** agentLinks: false leaves out the Link header that points agents at /llms.txt and /sitemap.xml (default true). wasm: true adds 'wasm-unsafe-eval' to script-src, for WebAssembly such as the HEIC decoder in site-kit/image/heic. scriptHashes (`sha256-...`, from inlineScriptHashes) are added to script-src; browsers that read them ignore 'unsafe-inline'. frames: https origins a page may frame, such as a video player (`frame-src`; ads on opens every https source). */
+export type HeaderOptions = { dev?: boolean; ads?: string; analytics?: boolean; agentLinks?: boolean; wasm?: boolean; scriptHashes?: readonly string[]; frames?: readonly string[] };
 export function securityHeaders(options?: HeaderOptions): { key: string; value: string }[];
 export function headersFile(options?: HeaderOptions): string;
 export function headerProblems(headers: Headers): string[];

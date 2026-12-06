@@ -3,8 +3,17 @@ const ANALYTICS = ["https://www.googletagmanager.com", "https://*.google-analyti
 const ANALYTICS_BEACONS = ["https://*.googletagmanager.com", "https://*.g.doubleclick.net", "https://www.google.com"];
 
 const quoted = (hashes) => hashes.map((h) => `'${h}'`);
+const HTTPS_ORIGIN = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i;
 
-function csp({ dev = false, ads = "none", analytics = false, wasm = false, scriptHashes = [] } = {}) {
+// The sources a page may frame: any https page when ads are on (ad iframes come from many hosts), else only the named origins.
+function frameSources(adsOn, frames) {
+  const bad = frames.filter((origin) => !HTTPS_ORIGIN.test(origin));
+  if (bad.length > 0) throw new Error(`frames takes an https origin such as https://www.youtube-nocookie.com, not ${bad.join(", ")}.`);
+  if (adsOn) return "https:";
+  return frames.length > 0 ? frames.join(" ") : "'none'";
+}
+
+function csp({ dev = false, ads = "none", analytics = false, wasm = false, scriptHashes = [], frames = [] } = {}) {
   const adsOn = ads !== "none" && ads !== "placeholder";
   const scripts = ["'self'", "'unsafe-inline'", ...quoted(scriptHashes), ...(dev ? ["'unsafe-eval'"] : []), ...(wasm && !dev ? ["'wasm-unsafe-eval'"] : []), ...(analytics ? ANALYTICS : []), ...(adsOn ? ["https:"] : [])];
   const connect = ["'self'", ...(analytics ? [...ANALYTICS, ...ANALYTICS_BEACONS] : []), ...(adsOn ? ["https:"] : []), ...(dev ? ["ws:"] : [])];
@@ -15,7 +24,7 @@ function csp({ dev = false, ads = "none", analytics = false, wasm = false, scrip
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
     `connect-src ${connect.join(" ")}`,
-    `frame-src ${adsOn ? "https:" : "'none'"}`,
+    `frame-src ${frameSources(adsOn, frames)}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "media-src 'self' blob: data:",
