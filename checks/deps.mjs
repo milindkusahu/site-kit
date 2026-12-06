@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -45,6 +45,17 @@ function run(cwd, rename) {
   return result.status ?? 1;
 }
 
+// Everything the mirror didn't copy (node_modules, config files, folders that aren't cruised
+// such as an app's mobile/) is linked or copied in, so an import into it still resolves.
+function linkTheRest(shadow) {
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (entry.name === ".git" || existsSync(path.join(shadow, entry.name))) continue;
+    const from = path.join(root, entry.name);
+    if (entry.isDirectory()) symlinkSync(from, path.join(shadow, entry.name), "junction");
+    else if (entry.isFile()) copyFileSync(from, path.join(shadow, entry.name));
+  }
+}
+
 function runAstro() {
   const shadow = mkdtempSync(path.join(os.tmpdir(), "deps-"));
   try {
@@ -52,10 +63,9 @@ function runAstro() {
       mkdirSync(path.join(shadow, dir), { recursive: true });
       mirror(shadow, dir);
     }
-    copyFileSync(path.join(root, "tsconfig.json"), path.join(shadow, "tsconfig.json"));
-    copyFileSync(path.join(root, "package.json"), path.join(shadow, "package.json"));
-    symlinkSync(path.join(root, "node_modules"), path.join(shadow, "node_modules"), "junction");
-    return run(shadow, (text) => text.replaceAll(".astro.ts", ".astro"));
+    linkTheRest(shadow);
+    const toRoot = path.relative(realpathSync(shadow), root) + path.sep;
+    return run(shadow, (text) => text.replaceAll(toRoot, "").replaceAll(".astro.ts", ".astro"));
   } finally {
     rmSync(shadow, { recursive: true, force: true });
   }

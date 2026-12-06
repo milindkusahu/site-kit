@@ -64,6 +64,17 @@ describe("site-kit deps", () => {
     expect(result.status).not.toBe(0);
   });
 
+  it("resolves imports into a folder that isn't cruised", () => {
+    project(["src", "lib"]);
+    file("src/pages/index.astro", "---\nimport { name } from \"@/lib/name\";\n---\n<p>{name}</p>\n");
+    file("lib/name.ts", "import data from \"@/mobile/data.json\";\nimport { limit } from \"../mobile/limit\";\nexport const name = data.name + limit;\n");
+    file("mobile/data.json", "{ \"name\": \"app\" }\n");
+    file("mobile/limit.ts", "export const limit = 1;\n");
+    const result = deps();
+    expect(result.stdout + result.stderr).not.toContain("not-to-unresolvable");
+    expect(result.status).toBe(0);
+  });
+
   it("skips a source dir that doesn't exist", () => {
     project(["src", "content"]);
     file("src/pages/index.astro", "---\nconst x = 1;\n---\n<p>{x}</p>\n");

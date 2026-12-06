@@ -43,7 +43,7 @@ Chrome headings (1.26.2+): `site-kit audit` rule `onpage/chrome-heading` checks 
 
 JSON-LD merge (1.36.0+): `seo.graph(path, { merge })` shallow-merges a site's own properties into the graph's `organization`, `website`, `author`, `page` and `article` nodes, overriding a kit value in place (`page: { "@type": "ProfilePage" }`). Use it for what the kit's nodes leave out (`citation`, `lastReviewed`, a BlogPosting's `datePublished`) instead of a second node with the same `@id`. Without `merge` the graph is byte-identical to before.
 
-Dependency graph (1.26.1+): `site-kit deps` cruises every folder in `sourceDirs` that exists, not only `src`, so a project that keeps `components/` or `lib/` at the root (adopted sites) resolves its `@/...` imports and has those folders checked too.
+Dependency graph (1.26.1+): `site-kit deps` cruises every folder in `sourceDirs` that exists, not only `src`, so a project that keeps `components/` or `lib/` at the root (adopted sites) resolves its `@/...` imports and has those folders checked too. On an Astro site (1.38.1+) every other top-level folder, such as an app's `mobile/`, is linked into the shadow copy, so an import into a folder that isn't cruised still resolves, and reported paths are relative to the project.
 
 Several token files (1.32.0+): `tokensFile` may be a list. Every listed file may hold literal colours, weights, radii and shadows, and a `--color-*` token defined in any of them counts as defined. Use it when the palette is generated into its own file (a pasted Subframe theme and its generated output) beside the app's semantic tokens.
 
