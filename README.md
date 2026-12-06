@@ -67,6 +67,8 @@ Script hashes (1.31.0+): a static site with no per-request nonce can make its CS
 
 `headersFile` is for Astro on Cloudflare. Next.js projects leave it out and call `securityHeaders()` from `next.config.ts`.
 
+Comments (1.39.1+): `site-kit rules` reads code comments as developer notes, not copy. The em dash, chrome-heading and `overscroll-behavior` checks skip `/* */`, `//` (after a boundary, so `https://` in JSX text stays checked) and `<!-- -->` comments, while strings, template literals and JSX are still checked. The chrome-heading check also skips test files, whose fixtures hold heading tags on purpose.
+
 Fluid sizes (1.37.0+): a `font-size`, `font-weight`, `border-radius` or `box-shadow` written as `min()`, `max()` or `clamp()` passes `site-kit rules` when every fixed length in it is a token, so `clamp(var(--text-lg), 4cqw, var(--text-4xl))` is fine and `clamp(3rem, 4cqw, 11rem)` still fails. Fluid units (`cqw`, `vw` and the like) and unitless numbers are allowed; a length in a `var()` fallback counts as literal.
 
 `spacingScale` (1.6.0+, off by default) makes `site-kit rules` fail any literal `margin`, `padding` or `gap` length in CSS and Astro files, the tokens file included (1.11.0+: before that a site whose styles all lived in the tokens file passed unchecked; defining `--space-*` and other custom properties there is fine). Spacing uses `var(--space-N)` from the tokens file; `0`, `auto`, percentages and 1 or 2 px hairlines are allowed. Each `--space-` token used must be defined in the tokens file.

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../bin/config.mjs";
+import { withoutComments } from "./comments.mjs";
 
 const root = process.cwd();
 const config = loadConfig(root);
@@ -70,15 +71,17 @@ for (const file of sourceFiles) {
   const text = readFileSync(file, "utf8");
   const r = rel(file);
   const isTest = /\.test\.[cm]?[jt]sx?$/.test(r);
+  // Comments are developer notes: the copy and behaviour rules read the code only.
+  const code = withoutComments(text, r);
 
-  let i = text.indexOf(EM_DASH);
+  let i = code.indexOf(EM_DASH);
   while (i !== -1 && !isTest) {
     report(file, text, i, "Em dash in user-facing source. Use a period, comma, colon or parentheses.");
-    i = text.indexOf(EM_DASH, i + 1);
+    i = code.indexOf(EM_DASH, i + 1);
   }
 
-  for (const m of text.matchAll(/overscroll-behavior(?:-[a-z]+)?\s*:\s*contain/gi)) {
-    if (onModalDialog(text, m.index)) continue;
+  for (const m of code.matchAll(/overscroll-behavior(?:-[a-z]+)?\s*:\s*contain/gi)) {
+    if (onModalDialog(code, m.index)) continue;
     report(file, text, m.index, "overscroll-behavior: contain traps the mouse wheel. Use it only on an open modal dialog (a selector with :modal or ::backdrop), where the page behind is inert.");
   }
 
@@ -127,8 +130,8 @@ for (const file of sourceFiles) {
   }
 
   const isChrome = config.chromeDirs.some((d) => r.startsWith(`${d}/`)) || /(^|\/)(header|footer|nav|navbar|site-header|site-footer)\.(tsx|astro)$/i.test(r);
-  if (isChrome) {
-    for (const m of text.matchAll(/<h[1-6][\s>]/g)) report(file, text, m.index, "Heading in site chrome (header, footer, nav). Use <p> with aria-labelledby for group labels.");
+  if (isChrome && !isTest) {
+    for (const m of code.matchAll(/<h[1-6][\s>]/g)) report(file, text, m.index, "Heading in site chrome (header, footer, nav). Use <p> with aria-labelledby for group labels.");
   }
 }
 

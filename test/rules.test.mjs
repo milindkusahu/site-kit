@@ -189,3 +189,46 @@ describe("site-kit rules: fluid sizes built from tokens", () => {
     expect(project(css("font-size: 13px;")).stderr).toContain("Literal font-size: 13px");
   });
 });
+
+describe("site-kit rules: code comments are not user-facing (1.39.1+)", () => {
+  function chrome(files) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "rules-comments-"));
+    mkdirSync(path.join(dir, "src", "styles"), { recursive: true });
+    mkdirSync(path.join(dir, "src", "layout"), { recursive: true });
+    writeFileSync(path.join(dir, "site-kit.config.json"), JSON.stringify({ chromeDirs: ["src/layout"] }));
+    writeFileSync(path.join(dir, "src", "styles", "tokens.css"), ":root { --color-fg: currentColor; }\n");
+    for (const [name, text] of Object.entries(files)) writeFileSync(path.join(dir, name), text);
+    return spawnSync(process.execPath, [cli, "rules"], { cwd: dir, encoding: "utf8" });
+  }
+
+  it("skips an em dash, a heading tag and overscroll contain inside comments", () => {
+    const run = chrome({
+      "src/layout/site-header.tsx": "/**\n * The wordmark is a link, not an `<h1>`; labels are not `<h2>`.\n */\n// a note — with a dash\nexport const Header = () => <header>{/* not an <h3> — here */}</header>;\n",
+      "src/styles/area.css": ".scroller {\n  overflow-y: auto;\n  /* No `overscroll-behavior: contain`: it froze the page. */\n}\n",
+      "src/site.ts": "export const SITE = {\n  /** Honest — the answer. */\n  hasApi: false, // none — on purpose\n};\n",
+      "src/page.astro": "---\n// front matter — comment\n---\n<!-- an <h2> — in an HTML comment -->\n<p>ok</p>\n",
+    });
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
+  });
+
+  it("skips headings in a chrome folder's test files, which hold fixtures", () => {
+    const run = chrome({ "src/layout/heading-levels.test.ts": 'const bad = "<h2>Tools</h2>";\nexpect(check(bad)).toBe(false);\n' });
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
+  });
+
+  it("still fails the same text in code, strings and JSX next to comments", () => {
+    const run = chrome({
+      "src/layout/site-footer.tsx": "// fine\nexport const F = () => <footer><h2>Links</h2></footer>;\n",
+      "src/url.ts": 'export const u = "https://example.com/a — b"; // trailing comment\n',
+      "src/tpl.ts": "export const t = `/* not a comment */ — real`;\n",
+      "src/styles/list.css": "/* a comment */ .list { overscroll-behavior: contain; }\n",
+    });
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain("src/layout/site-footer.tsx:2  Heading in site chrome");
+    expect(run.stderr).toContain("src/url.ts:1  Em dash");
+    expect(run.stderr).toContain("src/tpl.ts:1  Em dash");
+    expect(run.stderr).toContain("src/styles/list.css:1  overscroll-behavior");
+  });
+});
