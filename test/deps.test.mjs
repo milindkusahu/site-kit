@@ -43,7 +43,8 @@ beforeEach(() => {
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-describe("site-kit deps", () => {
+// Spawns dependency-cruiser: about 4 s alone, past the 5 s default when the whole suite runs in parallel.
+describe("site-kit deps", { timeout: 20_000 }, () => {
   it("resolves imports into a source dir outside src", () => {
     project(["src", "lib", "components"]);
     file("src/pages/index.astro", "---\nimport { greet } from \"@/lib/greet\";\nimport Card from \"@/components/card.astro\";\n---\n<Card>{greet()}</Card>\n");

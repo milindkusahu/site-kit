@@ -14,7 +14,8 @@ async function pixel(data, x, y) {
   return { size: [info.width, info.height], rgb: [raw[i], raw[i + 1], raw[i + 2]] };
 }
 
-describe("site-kit brand images", () => {
+// Renders PNGs with sharp: about 3 s alone, past the 5 s default when the whole suite runs in parallel.
+describe("site-kit brand images", { timeout: 20_000 }, () => {
   it("draws every icon from the project's own mark, at its real size", async () => {
     const files = byFile(await brandImages(SITE, { mark: RED }));
     expect(await pixel(files["public/icons/icon-512.png"], 256, 256)).toEqual({ size: [512, 512], rgb: [255, 0, 0] });
