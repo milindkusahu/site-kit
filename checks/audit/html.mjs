@@ -16,11 +16,14 @@ export function isNoindex(page) {
 
 export const NOT_CONTENT = "nav, aside, footer, header, script, style, noscript, template, [data-tool], [data-ad-slot], [aria-hidden=true]";
 
-export function mainText(main) {
+export function mainText(main, skip = NOT_CONTENT) {
   const clone = main.clone();
-  for (const el of clone.querySelectorAll(NOT_CONTENT)) el.remove();
+  for (const el of clone.querySelectorAll(skip)) el.remove();
   return clone.structuredText.replace(/[ \t]+/g, " ").trim();
 }
+
+/** Keys and code are data a visitor types, not prose: an em dash key isn't punctuation. */
+export const NOT_PROSE = `${NOT_CONTENT}, code, kbd`;
 
 export function wordCount(text) {
   return text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;

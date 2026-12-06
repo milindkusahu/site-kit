@@ -1,5 +1,5 @@
 import { DEFAULTS, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
-import { headings, mainText, meta, paragraphElements, paragraphs, wordCount } from "./html.mjs";
+import { headings, mainText, meta, NOT_PROSE, paragraphElements, paragraphs, wordCount } from "./html.mjs";
 
 export const STOCK_PHRASES = [
   "in today's digital world",
@@ -76,13 +76,18 @@ function siteChrome(root) {
 
 const CONTENT_IMAGE = /\.(webp|avif|svg)(\?|$)/i;
 
+/** Hidden from assistive tech (a theme twin of a described image), so an empty alt is right. */
+function isDecorative(img) {
+  return img.getAttribute("role") === "presentation" || Boolean(img.closest("[aria-hidden=true]"));
+}
+
 export function checkImages(ctx, page) {
   for (const img of page.root.querySelectorAll("img")) {
     const src = img.getAttribute("src") ?? "";
     const alt = img.getAttribute("alt");
     const inMain = page.main.querySelectorAll("img").includes(img);
     if (alt === undefined || alt === null) ctx.fail("onpage/img-alt", page.url, `Image without alt: ${src}`);
-    else if (inMain && alt.trim() === "" && img.getAttribute("role") !== "presentation") ctx.fail("onpage/img-alt", page.url, `Content image with empty alt: ${src}`);
+    else if (inMain && alt.trim() === "" && !isDecorative(img)) ctx.fail("onpage/img-alt", page.url, `Content image with empty alt: ${src}`);
     if (!img.getAttribute("width") || !img.getAttribute("height")) ctx.fail("onpage/img-size", page.url, `Image without width and height (layout shift): ${src}`);
     if (inMain && !CONTENT_IMAGE.test(src) && !src.startsWith("data:")) ctx.fail("onpage/img-format", page.url, `Content image isn't WebP, AVIF or SVG: ${src}`);
   }
@@ -97,7 +102,7 @@ export function checkLinks(ctx, page) {
 
 export function checkCopy(ctx, page) {
   const text = mainText(page.main);
-  if (text.includes("—")) ctx.fail("content/em-dash", page.url, "Em dash in the page copy.");
+  if (mainText(page.main, NOT_PROSE).includes("—")) ctx.fail("content/em-dash", page.url, "Em dash in the page copy.");
   const lower = text.toLowerCase();
   for (const phrase of STOCK_PHRASES) if (lower.includes(phrase)) ctx.fail("content/stock-phrase", page.url, `Stock AI phrase: "${phrase}"`);
   return { text, words: wordCount(text), paragraphs: paragraphs(page.main) };
