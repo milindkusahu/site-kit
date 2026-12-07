@@ -83,4 +83,5 @@ export function checkBriefs(ctx, required, silo) {
       if (a.type === b.type && outlineSimilarity(a, b) > 0.7) ctx.fail("briefs", briefs[i].rel, `Outline matches ${b.path}. Same-type pages still need their own shape.`);
     }
   }
+  return briefs;
 }

@@ -51,6 +51,15 @@ function checkPages(ctx, silo) {
   }
 }
 
+function macroSummary(silo) {
+  if (silo.version !== 2) return "";
+  const pages = arr(silo.pages);
+  const core = pages.filter((p) => p.section === "core").length;
+  const releases = new Set(pages.map((p) => p.release).filter(Number.isInteger)).size;
+  const templates = arr(silo.templates).map((t) => `${t.id} ${arr(t.variants).filter((v) => v.page).length} of ${arr(t.variants).length} variants`);
+  return ` ${core} core, ${pages.length - core} outer, ${releases} releases${templates.length ? `, templates: ${templates.join(", ")}` : ""}.`;
+}
+
 export function checkSilo(ctx, required, inventory, competitors) {
   const rel = "docs/silo.json";
   const silo = ctx.json(rel);
@@ -60,6 +69,6 @@ export function checkSilo(ctx, required, inventory, competitors) {
   checkPages(ctx, silo);
   const clusters = arr(silo.clusters);
   const count = (d) => clusters.filter((c) => c.decision === d).length;
-  ctx.summary.push(`Silo: ${arr(inventory?.topics).length} topics, ${clusters.length} clusters, ${count("page")} pages, ${count("merged")} merged, ${count("skipped")} skipped.`);
+  ctx.summary.push(`Silo: ${arr(inventory?.topics).length} topics, ${clusters.length} clusters, ${count("page")} pages, ${count("merged")} merged, ${count("skipped")} skipped.${macroSummary(silo)}`);
   return silo;
 }

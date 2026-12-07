@@ -87,6 +87,17 @@ Service worker: `site-kit assets` writes `public/sw.js` (also exported as `@mili
 
 A `docs/design/references.json` with `"version": 2` adds the craft rules to `site-kit plan`: 6+ references not marked `competitor: true`, 2+ from a curated gallery (`source: "gallery"`), a `craft` note on each for `type`, `spacing` and `icons`, and a `measured` file for live ones. Once design directions are ticked, `docs/design/critique.json` must score each direction 4+ on type, spacing, clutter, icons, hierarchy and originality, with a passing design audit.
 
+The macro layer (1.42.0+). A `docs/silo.json` with `"version": 2` must say what the site is for before what it holds:
+
+- `sourceContext` names the `purpose`, how it `earns`, the `centralEntity` every page relates to, the `centralIntent`, and the entity's `attributes`, each `core` or `outer`.
+- Every page has a `section` (`core` or `outer`) and a `release` (1, 2, ...). Trust pages default to outer and ship in release 1, the homepage is core, and no core content page ships after an outer one.
+- Each brief lists `attributes` as `{ "name", "value", "source" }`, where the source is a URL or a file in the repo. Core content pages need 3 and outer ones need 1.
+- An outer brief links to at least one core page.
+- `templates` (like `compress png to {N}kb`) make a page only from a variant with search volume or a competitor URL. A template makes at most 6 pages unless `approved: { "max", "on", "by" }` records Milind's OK.
+- Each variant page's brief has its own `variantData` (value, results file, chart, 12+ words of notes). Sibling variants can't share results, a chart or more than half their questions.
+
+A silo without `version` is only checked on the macro fields it has. `site-kit audit` fails a built page of release n > 1 (`plan/release-early`) until `releases` records release n-1 as live (`liveOn`) at least `releaseEvery` days ago (7 by default).
+
 `site-kit plan` fails a brief with a competitor of 0 words (1.18.0+): that page was never read, so it can't count towards the three or the median.
 
 `site-kit plan` fails a research JSON under `research/` or `docs/research/` whose `seeds` match no keyword in `docs/research/inventory.json` (1.19.0+): it is another site's research copied in. A seed matches when all its words are in one inventory keyword.

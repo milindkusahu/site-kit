@@ -8,6 +8,7 @@ import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, check
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
 import { checkSimilarity } from "./similarity.mjs";
+import { releaseTooEarly } from "../plan/macro.mjs";
 import { checkAgentReadiness, checkFaviconIco, checkHead, checkHreflang, checkManifest, checkQueryCanonical, checkRobots, checkSoft404, checkStructuredData, loadSitemap } from "./technical.mjs";
 
 export const CONTENT_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub"]);
@@ -110,6 +111,8 @@ function checkPlanned(ctx, page, plan, brief) {
   const planned = new Set((plan.silo.pages ?? []).map((p) => p.path));
   const p = ctx.mapper.pathOf(page.url);
   if (!planned.has(p)) ctx.fail("plan/unplanned-page", page.url, "Content page isn't in docs/silo.json. Add it to the silo plan first.");
+  const early = releaseTooEarly(plan.silo, p, ctx.today);
+  if (early) ctx.fail("plan/release-early", page.url, `${early} Build it when its release is due.`);
   if (!brief) return ctx.fail("plan/brief-missing", page.url, `No brief in docs/briefs/ for ${p}.`);
   checkBrief(ctx, page, brief);
   const waived = { ...plan.decisions["*"], ...plan.decisions[p] };

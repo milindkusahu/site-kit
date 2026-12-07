@@ -1,5 +1,6 @@
 import { checkBriefs } from "./briefs.mjs";
 import { checkConsolidated, checkDesignDecisions, checkReferences } from "./design.mjs";
+import { checkMacroBriefs, checkMacroSilo } from "./macro.mjs";
 import { checkAiAnswers, checkCompetitors, checkInventory } from "./research.mjs";
 import { checkSilo } from "./silo.mjs";
 import { checkStrayResearch } from "./stray.mjs";
@@ -17,10 +18,11 @@ export function runPlanChecks(root) {
   checkAiAnswers(ctx, on("research"));
   checkStrayResearch(ctx, inventory);
   const silo = checkSilo(ctx, on("silo plan"), inventory, competitors);
+  checkMacroSilo(ctx, silo);
   checkReferences(ctx, on("design references"));
   checkDesignDecisions(ctx, on("design directions"));
   checkConsolidated(ctx, on("design consolidated"));
-  checkBriefs(ctx, on("page briefs"), silo);
+  checkMacroBriefs(ctx, silo, checkBriefs(ctx, on("page briefs"), silo));
   for (const [i, stage] of STAGES.entries()) {
     const earlier = STAGES.slice(0, i).filter((s) => !on(s));
     if (on(stage) && earlier.length > 0) ctx.fail("order", "docs/PROGRESS.md", `"${stage}" is ticked before ${earlier.join(", ")}.`);
