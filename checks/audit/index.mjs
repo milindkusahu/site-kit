@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { brands, checkAiInputs } from "./ai-inputs.mjs";
 import { checkBrief, checkExternalLinks, checkInternalLinkNearTop, checkSemantics } from "./content.mjs";
 import { fetchRaw, follow, isPreviewHost, makeMapper } from "./fetch.mjs";
 import { isNoindex, parsePage } from "./html.mjs";
@@ -99,6 +100,11 @@ async function checkPage(ctx, page, plan) {
   checkPlanned(ctx, page, plan, brief);
 }
 
+function sameSitePath(ctx, base, href) {
+  const url = new URL(href, base);
+  return url.origin === new URL(base).origin ? ctx.mapper.pathOf(url.href) : "";
+}
+
 function checkPlanned(ctx, page, plan, brief) {
   if (!plan.silo || !page.isContent) return;
   const planned = new Set((plan.silo.pages ?? []).map((p) => p.path));
@@ -106,7 +112,10 @@ function checkPlanned(ctx, page, plan, brief) {
   if (!planned.has(p)) ctx.fail("plan/unplanned-page", page.url, "Content page isn't in docs/silo.json. Add it to the silo plan first.");
   if (!brief) return ctx.fail("plan/brief-missing", page.url, `No brief in docs/briefs/ for ${p}.`);
   checkBrief(ctx, page, brief);
-  checkSemantics(ctx, page, brief, plan.decisions[p]);
+  const waived = { ...plan.decisions["*"], ...plan.decisions[p] };
+  checkSemantics(ctx, page, brief, waived);
+  plan.brands ??= brands(plan.briefs.values());
+  checkAiInputs(ctx, page, brief, { silo: plan.silo, waived, brand: plan.brands, pathOf: (href) => sameSitePath(ctx, page.url, href) });
   checkExternalLinks(ctx, page, brief);
   if (page.type !== "home") checkInternalLinkNearTop(ctx, page);
   return undefined;
