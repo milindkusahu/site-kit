@@ -4,7 +4,8 @@ import { fetchRaw } from "./fetch.mjs";
 import { isNoindex, meta } from "./html.mjs";
 
 // Brand images a visitor sees outside the page: the tab icon and the card a share link unfurls into.
-// The kit's own placeholders (an initial, a text-only card) carry GENERIC_MARKER, so a site still serving them fails.
+// The kit's own placeholders (an initial, a text-only card) carry GENERIC_MARKER. Like `[Replace:` text, a placeholder
+// fails with --launch: Step 1 and every deploy run it, so no site gets past its foundation or goes live with one.
 
 const SHARE_TAGS = ["og:title", "og:description", "og:url", "og:image", "og:image:alt", "og:image:width", "og:image:height", "og:logo"];
 
@@ -17,7 +18,7 @@ export function checkBrandHead(ctx, { root, url }) {
 export async function checkSvgFavicon(ctx) {
   const res = await fetchRaw(new URL("/favicon.svg", ctx.base).href);
   if (res.status !== 200 || !res.type.includes("image/svg+xml")) return ctx.fail("tech/favicon", "/favicon.svg", `/favicon.svg returned ${res.status} ${res.type}, want 200 image/svg+xml.`);
-  if (res.body.includes(GENERIC_MARKER)) ctx.fail("brand/generic-icon", "/favicon.svg", "The favicon is site-kit's placeholder initial. Design the mark in the design gate and set icon (and icon16) in site-kit.config.json.");
+  if (ctx.launch && res.body.includes(GENERIC_MARKER)) ctx.fail("brand/generic-icon", "/favicon.svg", "The favicon is site-kit's placeholder initial. Design the mark in the design gate and set icon (and icon16) in site-kit.config.json.");
   return undefined;
 }
 
@@ -43,8 +44,8 @@ async function checkShareImage(ctx, image, urls) {
   const facts = await imageFacts(ctx.mapper.toLocal(image));
   if (facts.error) return ctx.fail("brand/og-image", image, `The share image ${facts.error}.`);
   if (facts.width !== 1200 || facts.height !== 630) ctx.fail("brand/og-image", image, `The share image is ${facts.width} x ${facts.height}, want 1200 x 630.`);
-  if (facts.generic) ctx.fail("brand/og-generic", image, "The share image is site-kit's placeholder text card. Design the card in the design gate (ogCard, or a card per page).");
-  if (urls.length > 1) ctx.fail("brand/og-shared", image, `${urls.length} indexable pages share one share image (${urls.slice(0, 3).join(", ")}${urls.length > 3 ? ", ..." : ""}). Give each page its own card, drawn from the designed template with that page's own content.`);
+  if (ctx.launch && facts.generic) ctx.fail("brand/og-generic", image, "The share image is site-kit's placeholder text card. Design the card in the design gate (ogCard, or a card per page).");
+  if (ctx.launch && urls.length > 1) ctx.fail("brand/og-shared", image, `${urls.length} indexable pages share one share image (${urls.slice(0, 3).join(", ")}${urls.length > 3 ? ", ..." : ""}). Give each page its own card, drawn from the designed template with that page's own content.`);
   return undefined;
 }
 

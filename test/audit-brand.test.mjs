@@ -31,9 +31,9 @@ beforeAll(async () => {
 
 afterAll(() => server.close());
 
-function collect() {
+function collect(launch = true) {
   const problems = [];
-  return { problems, ctx: { base, mapper: makeMapper(base, null), fail: (rule, url, message) => problems.push({ rule, url, message }) } };
+  return { problems, ctx: { base, launch, mapper: makeMapper(base, null), fail: (rule, url, message) => problems.push({ rule, url, message }) } };
 }
 
 const TAGS = ["og:title", "og:description", "og:url", "og:image", "og:image:alt", "og:image:width", "og:image:height", "og:logo"];
@@ -75,6 +75,16 @@ describe("audit brand images", { timeout: 20_000 }, () => {
     const { ctx, problems } = collect();
     await checkShareImages(ctx, [ogHead(`${base}/og/default.png`, "/"), ogHead(`${base}/og/default.png`, "/a/"), ogHead(`${base}/og/small.png`, "/b/")]);
     expect(problems.map((p) => p.rule).sort()).toEqual(["brand/og-generic", "brand/og-image", "brand/og-shared"]);
+  });
+
+  it("leaves the placeholders to --launch, as with [Replace: text, but checks the size always", async () => {
+    const building = collect(false);
+    await checkShareImages(building.ctx, [ogHead(`${base}/og/default.png`, "/"), ogHead(`${base}/og/default.png`, "/a/"), ogHead(`${base}/og/small.png`, "/b/")]);
+    expect(building.problems.map((p) => p.rule)).toEqual(["brand/og-image"]);
+    files.set("/favicon.svg", { type: "image/svg+xml", data: initialSvg(SITE, 64, 0) });
+    const icon = collect(false);
+    await checkSvgFavicon(icon.ctx);
+    expect(icon.problems).toEqual([]);
   });
 
   it("passes one designed 1200 x 630 card per page", async () => {
