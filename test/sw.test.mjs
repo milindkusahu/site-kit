@@ -6,10 +6,12 @@ const source = readFileSync(new URL("../assets/sw.js", import.meta.url), "utf8")
 const ORIGIN = "https://site.example";
 
 let lastBody = "";
+let storedKeys = new Map();
 
 function worker(respond) {
   const store = new Map();
-  const key = (req) => new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
+  const key = (req) => { const url = new URL(typeof req === "string" ? req : req.url, ORIGIN); return url.pathname + url.search; };
+  storedKeys = store;
   const cache = { put: async (req, res) => void store.set(key(req), res), add: async () => undefined };
   const caches = { open: async () => cache, match: async (req) => store.get(key(req))?.clone(), keys: async () => [], delete: async () => true };
   const listeners = {};
@@ -92,5 +94,15 @@ describe("service worker", () => {
     up = false;
     expect(await get("/fonts/a.woff2")).toBe(200);
     expect(lastBody).toBe("ok");
+  });
+
+  it("keeps a page under its path, never the query a share link carries", async () => {
+    let up = true;
+    const get = worker(() => (up ? new Response("tool", { status: 200 }) : Promise.reject(new TypeError("offline"))));
+    expect(await get("/?text=my+secret&font=wingdings", "navigate")).toBe(200);
+    expect([...storedKeys.keys()]).toEqual(["/"]);
+    up = false;
+    expect(await get("/?text=never+seen", "navigate")).toBe(200);
+    expect(lastBody).toBe("tool");
   });
 });

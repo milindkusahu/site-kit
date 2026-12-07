@@ -16,18 +16,27 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Pages are kept under their path alone. A static page's HTML doesn't change with the query, and
+// a query can carry what the visitor typed (a share link's ?text=), which must not sit in the cache
+// or grow it by one copy per link. Offline, /tool/?text=hi gets the saved /tool/.
+function pageKey(request) {
+  const url = new URL(request.url);
+  return `${url.origin}${url.pathname}`;
+}
+
 function networkFirst(request) {
+  const key = pageKey(request);
   return fetch(request)
     .then((response) => {
       if (response.ok) {
         const copy = response.clone();
-        caches.open(PAGES).then((cache) => cache.put(request, copy));
+        caches.open(PAGES).then((cache) => cache.put(key, copy));
       }
       // A server error (outage, mid-deploy) shows the last good copy if there is one; a 404 means the page is gone.
-      if (response.status >= 500) return caches.match(request).then((hit) => hit ?? response);
+      if (response.status >= 500) return caches.match(key).then((hit) => hit ?? response);
       return response;
     })
-    .catch(() => caches.match(request).then((hit) => hit ?? caches.match(OFFLINE)));
+    .catch(() => caches.match(key).then((hit) => hit ?? caches.match(OFFLINE)));
 }
 
 // Answer from the cache, then refresh it in the background, so a file rebuilt at the same URL
