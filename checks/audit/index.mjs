@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { checkBrief, checkExternalLinks, checkInternalLinkNearTop } from "./content.mjs";
+import { checkBrief, checkExternalLinks, checkInternalLinkNearTop, checkSemantics } from "./content.mjs";
 import { fetchRaw, follow, isPreviewHost, makeMapper } from "./fetch.mjs";
 import { isNoindex, parsePage } from "./html.mjs";
 import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, checkLinks, checkParagraphs, checkPlaceholders, checkTitleAndDescription } from "./onpage.mjs";
@@ -27,7 +27,9 @@ function loadPlan(root) {
       briefs.set(brief.path, brief);
     }
   }
-  return { silo, briefs };
+  const decisionsFile = path.join(root, "docs", "research", "serp-decisions.json");
+  const decisions = existsSync(decisionsFile) ? readJson(decisionsFile) : {};
+  return { silo, briefs, decisions };
 }
 
 function linksOf(page, mapper) {
@@ -104,6 +106,7 @@ function checkPlanned(ctx, page, plan, brief) {
   if (!planned.has(p)) ctx.fail("plan/unplanned-page", page.url, "Content page isn't in docs/silo.json. Add it to the silo plan first.");
   if (!brief) return ctx.fail("plan/brief-missing", page.url, `No brief in docs/briefs/ for ${p}.`);
   checkBrief(ctx, page, brief);
+  checkSemantics(ctx, page, brief, plan.decisions[p]);
   checkExternalLinks(ctx, page, brief);
   if (page.type !== "home") checkInternalLinkNearTop(ctx, page);
   return undefined;

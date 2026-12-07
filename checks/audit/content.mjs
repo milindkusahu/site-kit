@@ -1,4 +1,5 @@
-import { headings, jsonLd, NOT_CONTENT, walkJson, wordCount } from "./html.mjs";
+import { BLOCKS, countBlocks, detectBlocks } from "./blocks.mjs";
+import { headings, jsonLd, mainText, NOT_CONTENT, walkJson, wordCount } from "./html.mjs";
 
 const STOP = new Set("a an and are can do does for how i in is it my of on or the to what when where which why with you your".split(" "));
 
@@ -103,6 +104,34 @@ function checkEntities(ctx, page, brief) {
   const sameAs = new Set();
   for (const b of jsonLd(page.root)) if (b.ok) walkJson(b.value, (n) => { for (const s of [n.sameAs].flat()) if (typeof s === "string") sameAs.add(s); });
   for (const e of brief.entities ?? []) if (e.sameAs && !sameAs.has(e.sameAs)) ctx.fail("content/entity-schema", page.url, `Entity ${e.name} has sameAs in the brief but not in the page's schema (about or mentions).`);
+}
+
+/**
+ * What 3 of the top 5 results share (brief.semantics, from serp-semantics.mjs): every term and entity in the
+ * content, every shared heading answered by an h2 or h3, every block kind present. A difference passes only with
+ * Milind's OK in docs/research/serp-decisions.json, keyed like "semantics.term.<term>".
+ */
+export function checkSemantics(ctx, page, brief, waived = {}) {
+  const s = brief.semantics;
+  if (!s) return;
+  const text = mainText(page.main);
+  const heads = headings(page.main).filter((h) => h.level === 2 || h.level === 3).map((h) => h.text);
+  const kinds = detectBlocks({ headings: heads, counts: countBlocks(page.main) });
+  const skip = (kind, item) => Boolean(waived[`semantics.${kind}.${item}`]);
+  for (const term of s.terms ?? []) {
+    if (!skip("term", term) && !entityPattern(term).test(text)) ctx.fail("content/serp-term", page.url, `Term "${term}" is on 3+ of the top 5 pages and missing from this one.`);
+  }
+  for (const name of s.entities ?? []) {
+    if (!skip("entity", name) && !entityPattern(name).test(text)) ctx.fail("content/serp-entity", page.url, `Entity "${name}" is on 3+ of the top 5 pages and missing from this one.`);
+  }
+  for (const heading of s.headings ?? []) {
+    if (!skip("heading", heading) && !heads.some((h) => overlap(heading, h) >= 0.6)) ctx.fail("content/serp-heading", page.url, `No h2 or h3 covers "${heading}", a section 3+ of the top 5 pages have.`);
+  }
+  for (const kind of s.blocks ?? []) {
+    if (skip("block", kind)) continue;
+    if (!BLOCKS[kind]) ctx.fail("content/serp-block", page.url, `Unknown block kind "${kind}" in the brief. Known: ${Object.keys(BLOCKS).join(", ")}.`);
+    else if (!kinds.includes(kind)) ctx.fail("content/serp-block", page.url, `No ${BLOCKS[kind].say}, which 3+ of the top 5 pages have.`);
+  }
 }
 
 export function checkExternalLinks(ctx, page, brief) {
