@@ -1,6 +1,7 @@
 import * as chromeLauncher from "chrome-launcher";
 import lighthouse from "lighthouse";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
+import { sampleOf, verdict } from "./cwv-verdict.mjs";
 
 const [base, ...pathsArg] = process.argv.slice(2);
 if (!base) {
@@ -59,10 +60,7 @@ try {
         );
         const audits = result?.lhr.audits ?? {};
         samples.push({
-          lcp: audits["largest-contentful-paint"]?.numericValue ?? 0,
-          cls: audits["cumulative-layout-shift"]?.numericValue ?? 0,
-          tbt: audits["total-blocking-time"]?.numericValue ?? 0,
-          fcp: audits["first-contentful-paint"]?.numericValue ?? 0,
+          ...sampleOf(result?.lhr),
           observedLcp: audits.metrics?.details?.items?.[0]?.observedLargestContentfulPaint ?? 0,
           lcpElement: lcpElementOf(audits),
           shifts: (audits["layout-shifts"]?.details?.items ?? []).map((i) => `${(i.score ?? 0).toFixed(3)} ${snippetOf(i)}`),
@@ -76,8 +74,9 @@ try {
         observedLcp: median(samples.map((s) => s.observedLcp)),
       };
       const b = budget[formFactor];
-      const over = [m.cls > b.cls && "CLS", m.lcp > b.lcp && "LCP", m.tbt > b.tbt && "TBT"].filter(Boolean);
-      if (over.length > 0) failed = true;
+      const v = verdict(samples, b);
+      const over = v.over;
+      if (v.failed) failed = true;
       process.stdout.write(
         [
           `${over.length > 0 ? "FAIL" : "pass"}  ${formFactor.padEnd(7)} ${p}`,
@@ -86,7 +85,7 @@ try {
           `      TBT ${Math.round(m.tbt)} ms budget ${b.tbt}`,
           `      LCP element: ${samples[0]?.lcpElement ?? "unknown"}`,
           ...[...new Set(samples.flatMap((s) => s.shifts))].map((s) => `      shift: ${s}`),
-          over.length > 0 ? `      over budget: ${over.join(", ")}` : "",
+          v.reason ? `      not measured: ${v.reason}` : over.length > 0 ? `      over budget: ${over.join(", ")}` : "",
         ]
           .filter(Boolean)
           .join("\n") + "\n",
