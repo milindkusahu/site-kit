@@ -30,18 +30,21 @@ function networkFirst(request) {
     .catch(() => caches.match(request).then((hit) => hit ?? caches.match(OFFLINE)));
 }
 
-function cacheFirst(request) {
-  return caches.match(request).then(
-    (hit) =>
-      hit ??
-      fetch(request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(ASSETS).then((cache) => cache.put(request, copy));
-        }
-        return response;
-      }),
-  );
+// Answer from the cache, then refresh it in the background, so a file rebuilt at the same URL
+// (an image, a font, an icon) reaches the reader on the next view instead of never. The refresh
+// goes through the HTTP cache, so an immutable hashed asset costs no network request.
+function staleWhileRevalidate(event) {
+  const { request } = event;
+  const refresh = fetch(request).then((response) => {
+    if (!response.ok) return response;
+    const copy = response.clone();
+    return caches
+      .open(ASSETS)
+      .then((cache) => cache.put(request, copy))
+      .then(() => response);
+  });
+  event.waitUntil(refresh.catch(() => undefined));
+  return caches.match(request).then((hit) => hit ?? refresh);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -52,5 +55,5 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(networkFirst(request));
     return;
   }
-  if (/\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico)$/.test(url.pathname)) event.respondWith(cacheFirst(request));
+  if (/\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico)$/.test(url.pathname)) event.respondWith(staleWhileRevalidate(event));
 });

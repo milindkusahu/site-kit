@@ -5,19 +5,25 @@ import { describe, expect, it } from "vitest";
 const source = readFileSync(new URL("../assets/sw.js", import.meta.url), "utf8");
 const ORIGIN = "https://site.example";
 
+let lastBody = "";
+
 function worker(respond) {
   const store = new Map();
   const key = (req) => new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
   const cache = { put: async (req, res) => void store.set(key(req), res), add: async () => undefined };
-  const caches = { open: async () => cache, match: async (req) => store.get(key(req)), keys: async () => [], delete: async () => true };
+  const caches = { open: async () => cache, match: async (req) => store.get(key(req))?.clone(), keys: async () => [], delete: async () => true };
   const listeners = {};
   const self = { location: { origin: ORIGIN }, addEventListener: (type, fn) => void (listeners[type] = fn), skipWaiting() {}, clients: { claim() {} } };
   vm.runInNewContext(source, { self, caches, fetch: async (req) => respond(req), URL, Response, Promise });
   return async (path, mode = "no-cors") => {
     let pending;
-    listeners.fetch({ request: { url: `${ORIGIN}${path}`, method: "GET", mode }, respondWith: (p) => void (pending = p) });
+    const background = [];
+    const request = { url: `${ORIGIN}${path}`, method: "GET", mode };
+    listeners.fetch({ request, respondWith: (p) => void (pending = p), waitUntil: (p) => void background.push(p) });
     const res = await pending;
+    await Promise.all(background);
     await new Promise((r) => setTimeout(r, 0));
+    lastBody = await res.clone().text();
     return res.status;
   };
 }
@@ -65,5 +71,26 @@ describe("service worker", () => {
     expect(await get("/gone/", "navigate")).toBe(200);
     status = 404;
     expect(await get("/gone/", "navigate")).toBe(404);
+  });
+
+  it("refreshes a cached asset rebuilt at the same URL, one view later", async () => {
+    let version = "v1";
+    const get = worker(() => new Response(version, { status: 200 }));
+    await get("/images/feature.webp");
+    expect(lastBody).toBe("v1");
+    version = "v2";
+    await get("/images/feature.webp");
+    expect(lastBody).toBe("v1");
+    await get("/images/feature.webp");
+    expect(lastBody).toBe("v2");
+  });
+
+  it("keeps the cached asset when the background refresh fails", async () => {
+    let up = true;
+    const get = worker(() => (up ? new Response("ok", { status: 200 }) : Promise.reject(new TypeError("offline"))));
+    await get("/fonts/a.woff2");
+    up = false;
+    expect(await get("/fonts/a.woff2")).toBe(200);
+    expect(lastBody).toBe("ok");
   });
 });
