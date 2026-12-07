@@ -3,11 +3,14 @@ import sharp from "sharp";
 const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// Marks what the kit draws when a site has no designed mark or share card; `site-kit audit` fails a site that still serves it.
+export const GENERIC_MARKER = "site-kit-generic";
+
 export function initialSvg(site, size, padding) {
   const initial = escape(site.name.trim().charAt(0).toUpperCase() || "S");
   const inner = size - padding * 2;
   const radius = Math.round(inner * 0.22);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" data-${GENERIC_MARKER}="initial" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
   <rect width="${size}" height="${size}" fill="${padding > 0 ? site.themeColor : "none"}"/>
   <rect x="${padding}" y="${padding}" width="${inner}" height="${inner}" rx="${radius}" fill="${site.themeColor}"/>
   <text x="50%" y="50%" dy="0.35em" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="${Math.round(inner * 0.58)}" fill="#ffffff">${initial}</text>
@@ -39,6 +42,46 @@ function wrap(text, max) {
   }
   if (line.trim()) lines.push(line.trim());
   return lines.slice(0, 3);
+}
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const byte of buf) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// Adds a PNG tEXt chunk right after IHDR (8-byte signature + 25-byte IHDR chunk).
+export function tagPng(png, keyword, text) {
+  const body = Buffer.from(`${keyword}\0${text}`, "latin1");
+  const type = Buffer.from("tEXt", "latin1");
+  const head = Buffer.alloc(4);
+  head.writeUInt32BE(body.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([type, body])));
+  return Buffer.concat([png.subarray(0, 33), head, type, body, crc, png.subarray(33)]);
+}
+
+const SVG_ROOT = /^\s*(?:<\?xml[^>]*>\s*)?<svg\b([^>]*)>([\s\S]*)<\/svg>\s*$/;
+const ROOT_ONLY = /\s(?:xmlns(?::\w+)?|width|height)="[^"]*"/g;
+
+function svgParts(svg) {
+  const match = SVG_ROOT.exec(svg);
+  if (!match) throw new Error("A site mark must be one <svg> element.");
+  return { attrs: match[1].replace(ROOT_ONLY, ""), inner: match[2] };
+}
+
+// One favicon.svg holding both cuts: browsers pick the SVG over every PNG, so without the 16 px cut inside it a tab shows the big mark shrunk. The SVG's own media query sees the size it is drawn at.
+export function faviconSvg(mark, mark16) {
+  if (!mark16) return mark;
+  const big = svgParts(mark);
+  const small = svgParts(mark16);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><style>.s{display:none}@media (max-width:24px){.l{display:none}.s{display:inline}}</style><svg class="l" width="64" height="64"${big.attrs}>${big.inner}</svg><svg class="s" width="64" height="64"${small.attrs}>${small.inner}</svg></svg>`;
 }
 
 export function ogSvg(site, withMark = false) {
@@ -97,13 +140,19 @@ async function favicon(site, mark, mark16) {
   return icoFile(pngs);
 }
 
-async function og(site, mark) {
+async function genericOg(site, mark) {
   const card = sharp(Buffer.from(ogSvg(site, Boolean(mark))));
-  if (!mark) return card.png({ compressionLevel: 9 }).toBuffer();
-  return card.composite([{ input: await renderMark(mark, 96), left: 80, top: 96 }]).png({ compressionLevel: 9 }).toBuffer();
+  const png = mark ? card.composite([{ input: await renderMark(mark, 96), left: 80, top: 96 }]) : card;
+  return tagPng(await png.png({ compressionLevel: 9 }).toBuffer(), "Comment", GENERIC_MARKER);
 }
 
-export async function brandImages(site, { mark = null, mark16 = null } = {}) {
+// The project's own designed card (1200 x 630 SVG), rendered as is.
+async function og(site, { mark, ogCard }) {
+  if (!ogCard) return genericOg(site, mark);
+  return sharp(Buffer.from(ogCard), { density: 72 }).resize(1200, 630).png({ compressionLevel: 9 }).toBuffer();
+}
+
+export async function brandImages(site, { mark = null, mark16 = null, ogCard = null } = {}) {
   const icons = await Promise.all(
     SIZES.map(async ({ file, size, padding, small }) => {
       const svg = (small ? mark16 : null) ?? mark;
@@ -114,7 +163,7 @@ export async function brandImages(site, { mark = null, mark16 = null } = {}) {
   return [
     ...icons,
     { file: "public/favicon.ico", data: await favicon(site, mark, mark16) },
-    { file: "public/og/default.png", data: await og(site, mark) },
-    { file: "public/favicon.svg", data: Buffer.from(mark ?? initialSvg(site, 64, 0)) },
+    { file: "public/og/default.png", data: await og(site, { mark, ogCard }) },
+    { file: "public/favicon.svg", data: Buffer.from(mark ? faviconSvg(mark, mark16) : initialSvg(site, 64, 0)) },
   ];
 }

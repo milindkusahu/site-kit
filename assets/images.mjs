@@ -12,11 +12,11 @@ const { SITE } = await import(pathToFileURL(path.join(root, config.siteFile)).hr
 function readMark(rel) {
   if (!rel) return null;
   const file = path.join(root, rel);
-  if (!existsSync(file)) throw new Error(`site-kit.config.json names ${rel} as the site's icon, but the file does not exist.`);
+  if (!existsSync(file)) throw new Error(`site-kit.config.json names ${rel} as a brand file, but it does not exist.`);
   return readFileSync(file, "utf8");
 }
 
-const images = await brandImages(SITE, { mark: readMark(config.icon), mark16: readMark(config.icon16) });
+const images = await brandImages(SITE, { mark: readMark(config.icon), mark16: readMark(config.icon16), ogCard: readMark(config.ogCard) });
 for (const { file, data } of images) {
   const target = path.join(root, file);
   mkdirSync(path.dirname(target), { recursive: true });
@@ -28,4 +28,4 @@ if (config.headersFile) {
   writeFileSync(path.join(root, config.headersFile), headersFile(headerOptions(config)));
   extra.push(config.headersFile);
 }
-process.stdout.write(`Assets: ${images.length} images (icons, favicon, OG card${config.icon ? `, from ${config.icon}` : ""}) and ${extra.join(", ")} written.\n`);
+process.stdout.write(`Assets: ${images.length} images (icons, favicon, OG card${config.icon ? `, from ${config.icon}` : ""}${config.ogCard ? ` and ${config.ogCard}` : ""}) and ${extra.join(", ")} written.\n`);

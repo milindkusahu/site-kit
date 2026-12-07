@@ -9,6 +9,7 @@ import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs
 import { headerProblems } from "../../headers/security.mjs";
 import { checkSimilarity } from "./similarity.mjs";
 import { releaseTooEarly } from "../plan/macro.mjs";
+import { checkBrandHead, checkShareImages, checkSvgFavicon } from "./brand.mjs";
 import { checkAgentReadiness, checkFaviconIco, checkHead, checkHreflang, checkManifest, checkQueryCanonical, checkRobots, checkSoft404, checkStructuredData, loadSitemap } from "./technical.mjs";
 
 export const CONTENT_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub"]);
@@ -85,6 +86,7 @@ async function checkPage(ctx, page, plan) {
   const type = pageType(page);
   const brief = plan.briefs.get(ctx.mapper.pathOf(page.url));
   const canonical = checkHead(ctx, page);
+  checkBrandHead(ctx, page);
   checkStructuredData(ctx, page);
   Object.assign(page, checkTitleAndDescription(ctx, page, ctx.lengthLimits));
   page.h1 = checkHeadings(ctx, page);
@@ -173,6 +175,8 @@ export async function runAudit(base, options = {}) {
   await checkRobots(ctx);
   await checkManifest(ctx);
   await checkFaviconIco(ctx);
+  await checkSvgFavicon(ctx);
+  await checkShareImages(ctx, pages);
   await checkSecurityHeaders(ctx);
   if (ctx.launch) {
     await checkLaunchFiles(ctx, pages);

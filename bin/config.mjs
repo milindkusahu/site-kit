@@ -22,6 +22,7 @@ export const DEFAULTS = {
   spacingScale: false,
   icon: null,
   icon16: null,
+  ogCard: null,
 };
 
 export function loadConfig(root = process.cwd()) {

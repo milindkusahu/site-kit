@@ -21,6 +21,7 @@ describe("site-kit brand images", { timeout: 20_000 }, () => {
     expect(await pixel(files["public/icons/icon-512.png"], 256, 256)).toEqual({ size: [512, 512], rgb: [255, 0, 0] });
     expect(await pixel(files["public/icons/favicon-32.png"], 16, 16)).toEqual({ size: [32, 32], rgb: [255, 0, 0] });
     expect(files["public/favicon.svg"].toString()).toBe(RED);
+    expect(files["public/favicon.svg"].toString()).not.toContain("site-kit-generic");
   });
 
   it("pads the maskable icon with the theme colour so the mark survives the mask", async () => {
