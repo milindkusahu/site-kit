@@ -64,4 +64,6 @@ export type SitePage = {
   readonly alternates?: Readonly<Record<string, string>>;
   /** Image paths listed under the page in the sitemap, in page order. */
   readonly images?: readonly string[];
+  /** The page's own 1200 x 630 share card, a site path. Feeds og:image, twitter:image and the schema's primary image. */
+  readonly ogImage?: string;
 };

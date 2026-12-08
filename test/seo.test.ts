@@ -35,6 +35,14 @@ const page = (path: string, extra: Partial<SitePage> = {}): SitePage => ({
 });
 
 describe("createSeo", () => {
+  it("uses a page's own share card in the head tags and the schema graph", () => {
+    const seo = createSeo(site, [page("/", { type: "home" }), page("/tool/", { ogImage: "/og/pages/tool.png" }), page("/guide/", { type: "howto", ogImage: "/og/pages/guide.png" })]);
+    expect(seo.meta("/tool/").ogImage).toBe("https://test.example/og/pages/tool.png");
+    expect(seo.meta("/").ogImage).toBe("https://test.example/og/default.png");
+    expect(JSON.stringify(seo.article("/guide/"))).toContain("https://test.example/og/pages/guide.png");
+    expect(seo.meta("/tool/", { ogImage: "/og/other.png" }).ogImage).toBe("https://test.example/og/other.png");
+  });
+
   it("gives the manifest a stable id", () => {
     expect(JSON.parse(createSeo(site, [page("/", { type: "home" })]).webManifest())).toMatchObject({ id: "/", start_url: "/" });
   });

@@ -40,7 +40,7 @@ export function buildRouteMetadata(site: SiteConfig, page: SitePage, options: Me
     canonical: siteUrl(site, options.canonicalPath ?? page.path),
     robots: page.indexable ? "index, follow, max-image-preview:large" : "noindex, follow",
     keywords: page.keywords,
-    ogImage: siteUrl(site, options.ogImage ?? DEFAULT_OG_IMAGE),
+    ogImage: siteUrl(site, options.ogImage ?? page.ogImage ?? DEFAULT_OG_IMAGE),
     ogType: isArticle ? "article" : "website",
     lastUpdated: page.lastUpdated,
     locale: pageLocale(site, page),
