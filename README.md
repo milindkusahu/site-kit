@@ -11,7 +11,7 @@ The code every Next.js and Astro site of mine shares, kept in one place. Fix a b
 | Security headers | `@milindkusahu/site-kit/headers` | CSP, HSTS, nosniff, referrer and permissions policy (no COOP: WebKit warns on every navigation without COEP, 1.9.1). Ads and analytics open only what they need |
 | ESLint | `@milindkusahu/site-kit/eslint/shared` | The no-comments, no-barrel and boundaries rules, timer bans, banned UI libraries, complexity limits |
 | Image input | `@milindkusahu/site-kit/image/{open,heic,header,formats,problems,zip,download,batch}` | Open a picked file upright, HEIC fallback, refuse huge files from the header, reader-friendly errors, ZIP writer, download, one-at-a-time batch runner (see below) |
-| Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures,layout,gestures}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, `playwright/layout` (1.24.0+: `unevenSiblings(page, { tolerance })`, below), `playwright/gestures` (1.35.0+: `swipe(page, from, by)`, below), and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
+| Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures,layout,gestures,files}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, `playwright/layout` (1.24.0+: `unevenSiblings(page, { tolerance })`, below), `playwright/gestures` (1.35.0+: `swipe(page, from, by)`; 1.45.0+: `pinch` and `androidBack`, below), `playwright/files` (1.45.0+: what a download really holds, below), and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
 | Audit | `@milindkusahu/site-kit/audit` | The crawler behind `site-kit audit` |
 | Markdown Worker | `dist/agent/worker.js`, `site-kit markdown` | Serves a Markdown copy of each page to agents that ask for it (see below) |
 | CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `ci-budget`, `audit`, `cwv`, `ui`, `assets`, `markdown`, `redirects`, `indexnow`, `headers` |
@@ -189,6 +189,17 @@ const verification = verificationMeta({ google: tracking.googleVerification, bin
 
 `import { swipe } from "@milindkusahu/site-kit/playwright/gestures";` then `await swipe(page, { x: 200, y: 600 }, { x: 0, y: -300 });` in a test on a touch project (`hasTouch`, such as `devices["Pixel 7"]`). It sends a touch start, eight touch moves and a touch end through CDP `Input.dispatchTouchEvent`, so Chrome scrolls the page or a sideways row the way it does for a finger. Use it instead of `Input.synthesizeScrollGesture`: on GitHub's Linux runners that gesture scrolls nothing while it works on macOS (fontgeneratorcopy.com's two phone swipe specs failed on every CI run from 2026-12-01 to 2026-12-05 for this reason). `from` is in CSS pixels of the viewport, so take it from a fresh `boundingBox()`.
 
+
+## Pinch, Android Back and saved files (1.45.0+)
+
+`import { androidBack, pinch } from "@milindkusahu/site-kit/playwright/gestures";` on a touch project:
+
+- `await pinch(page, { x: 195, y: 400 }, { from: 60, to: 260 });` puts two fingers side by side on the point and moves them from a 60 px gap to 260 px (zoom in; swap the numbers to zoom out), through the same CDP touch events as `swipe`. On a page that allows zoom, Chrome zooms the visual viewport (`visualViewport.scale`); an element with `touch-action: none` gets two-finger `touchmove` events for its own zoom instead.
+- `await androidBack(page);` does what the Android Back gesture does in Chrome: a close request when a modal `<dialog>` or an auto popover is open (Escape sends the same close request), otherwise one step back in history (`page.goBack()`). A `CloseWatcher` the page made itself can't be seen from outside, so a page that relies on one needs the real phone.
+
+`import { saved } from "@milindkusahu/site-kit/playwright/files";` then
+`expect(await saved(page, () => page.getByRole("button", { name: "Download" }).click())).toEqual({ name: "photo-square.jpg", format: "jpeg", width: 1080, height: 1080 });`.
+It waits for the download the action starts and reads the saved bytes: an image's format and stored pixel size (before EXIF rotation, from `image/header`), or `{ format: "zip", entries }` for an archive (from `image/zip`), or `format: null` for anything else. The file name never decides the type. `describeDownload(download)` and `describeFile(name, bytes)` do the same for a download or bytes you already have. Upload fixtures with Playwright's own `locator.setInputFiles(paths)`.
 ## Markdown for agents
 
 Agents that send `Accept: text/markdown` get each page as Markdown, and browsers still get HTML. Every response from the Worker carries `Vary: Accept`. The Markdown answer carries `Link: <page>; rel="canonical"` (1.9.0+), and a copy fetched by its own `.md` URL gets `X-Robots-Tag: noindex` plus the same canonical link, so search engines index the page, never its copy. This replaces Cloudflare's own Markdown for Agents, which needs the Pro plan. It works on any Workers plan.
