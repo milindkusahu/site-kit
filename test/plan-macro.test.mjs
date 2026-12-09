@@ -99,6 +99,24 @@ describe("site-kit plan: macro layer", () => {
     expect(siloProblems(s).join()).toMatch(/\/png-to-webp\/ \(core\) is in release 3, after \/png-history\/ \(outer\) in release 2/);
   });
 
+  it("lets template variants ship in a later release, after outer pages (they extend a core tool)", () => {
+    const s = templated(2);
+    s.pages.find((p) => p.path === "/compress-png-to-20kb/").release = 3;
+    expect(siloProblems(s)).toEqual([]);
+  });
+
+  it("caps each later release at 6 content pages in version 2; release 1 has no cap", () => {
+    const outer = (i, release) => ({ path: `/png-fact-${i}/`, type: "explainer", primaryQuery: `png fact ${i}`, parent: "/", section: "outer", attribute: "history", release });
+    const s = silo();
+    for (let i = 0; i < 5; i += 1) s.pages.push(outer(i, 2));
+    expect(siloProblems(s)).toEqual([]);
+    s.pages.push(outer(5, 2));
+    expect(siloProblems(s).join()).toMatch(/Release 2 has 7 pages/);
+    const v1 = silo({ version: undefined });
+    for (let i = 0; i < 9; i += 1) v1.pages.push(outer(i, 2));
+    expect(siloProblems(v1).join()).not.toMatch(/Release 2 has/);
+  });
+
   it("needs a sourced value for every attribute, and enough of them per section", () => {
     const made = { ...home, attributes: [{ name: "max file size", value: "50 MB" }, { name: "formats in", value: "PNG", source: "src/missing.ts" }, attrs()[2]] };
     expect(briefProblems(silo(), [made, history]).filter((m) => /source must be/.test(m))).toHaveLength(2);

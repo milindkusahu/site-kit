@@ -4,6 +4,7 @@
 import { arr, isDate, isUrl, words } from "./util.mjs";
 
 export const TEMPLATE_CAP = 6;
+export const RELEASE_CAP = 6;
 const SECTIONS = new Set(["core", "outer"]);
 const TRUST_TYPES = new Set(["about", "contact", "author", "legal", "changelog", "utility"]);
 const CONTENT_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub"]);
@@ -41,14 +42,25 @@ function checkPageRelease(ctx, silo, page) {
   return undefined;
 }
 
+// Template variants extend a core tool that ships in release 1, so they may follow outer pages.
 function checkCoreFirst(ctx, pages) {
   const content = pages.filter((p) => CONTENT_TYPES.has(p.type) && Number.isInteger(p.release));
-  const core = content.filter((p) => sectionOf(p) === "core");
+  const core = content.filter((p) => sectionOf(p) === "core" && !p.template);
   const outer = content.filter((p) => sectionOf(p) === "outer");
   if (core.length === 0 || outer.length === 0) return;
   const lastCore = core.reduce((a, b) => (b.release > a.release ? b : a));
   const firstOuter = outer.reduce((a, b) => (b.release < a.release ? b : a));
   if (lastCore.release > firstOuter.release) ctx.fail("silo", SILO, `Core pages ship first: ${lastCore.path} (core) is in release ${lastCore.release}, after ${firstOuter.path} (outer) in release ${firstOuter.release}.`);
+}
+
+// Release 1 is the launch, with no cap. Each later release is a small batch, so the index gate can tell which pages hold it back.
+function checkReleaseSize(ctx, silo, pages) {
+  if (!isV2(silo)) return;
+  const counts = new Map();
+  for (const p of pages) if (CONTENT_TYPES.has(p.type) && Number.isInteger(p.release) && p.release > 1) counts.set(p.release, (counts.get(p.release) ?? 0) + 1);
+  for (const [n, count] of [...counts].sort((a, b) => a[0] - b[0])) {
+    if (count > RELEASE_CAP) ctx.fail("silo", SILO, `Release ${n} has ${count} pages. A later release ships up to ${RELEASE_CAP} outer pages or template variants: move the rest to the next release.`);
+  }
 }
 
 function checkReleases(ctx, silo) {
@@ -84,6 +96,7 @@ export function checkMacroSilo(ctx, silo) {
     checkPageRelease(ctx, silo, page);
   }
   checkCoreFirst(ctx, pages);
+  checkReleaseSize(ctx, silo, pages);
   checkReleases(ctx, silo);
   const byPath = new Map(pages.map((p) => [p.path, p]));
   for (const t of arr(silo.templates)) checkTemplate(ctx, t, byPath);

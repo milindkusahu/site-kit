@@ -98,7 +98,7 @@ A `docs/design/references.json` with `"version": 2` adds the craft rules to `sit
 The macro layer (1.42.0+). A `docs/silo.json` with `"version": 2` must say what the site is for before what it holds:
 
 - `sourceContext` names the `purpose`, how it `earns`, the `centralEntity` every page relates to, the `centralIntent`, and the entity's `attributes`, each `core` or `outer`.
-- Every page has a `section` (`core` or `outer`) and a `release` (1, 2, ...). Trust pages default to outer and ship in release 1, the homepage is core, and no core content page ships after an outer one.
+- Every page has a `section` (`core` or `outer`) and a `release` (1, 2, ...). Trust pages default to outer and ship in release 1, the homepage is core, and no core content page ships after an outer one, except template variants, which extend a core tool. In version 2, each release after the first has at most 6 content pages (outer pages or template variants).
 - Each brief lists `attributes` as `{ "name", "value", "source" }`, where the source is a URL or a file in the repo. Core content pages need 3 and outer ones need 1.
 - An outer brief links to at least one core page.
 - `templates` (like `compress png to {N}kb`) make a page only from a variant with search volume or a competitor URL. A template makes at most 6 pages unless `approved: { "max", "on", "by" }` records Milind's OK.
