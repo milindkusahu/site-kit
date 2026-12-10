@@ -39,6 +39,17 @@ function ancestorMessage(page, problem) {
         return page.path === problem.ancestor ? `${page.path}: parent ${problem.parent} isn't registered` : `${page.path}: ancestor ${problem.ancestor} has parent ${problem.parent}, which isn't registered`;
     return problem.at === page.path ? `${page.path}: parent loop, the page is its own ancestor` : `${page.path}: its ancestors loop at ${problem.at}`;
 }
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+function isRealDate(value) {
+    return ISO_DATE.test(value) && new Date(value).toISOString().startsWith(value);
+}
+function publishedProblems(page) {
+    if (page.published === undefined)
+        return [];
+    if (!isRealDate(page.published))
+        return [`${page.path}: published "${page.published}" must be YYYY-MM-DD`];
+    return page.published > page.lastUpdated ? [`${page.path}: published ${page.published} is after lastUpdated ${page.lastUpdated}`] : [];
+}
 function pageProblems(site, pages, page) {
     const problems = [];
     const meta = buildRouteMetadata(site, page);
@@ -48,7 +59,7 @@ function pageProblems(site, pages, page) {
         problems.push(`${page.path}: description is ${page.description.length} characters (${DESCRIPTION_LIMITS.min} to ${DESCRIPTION_LIMITS.max})`);
     if (page.path !== sitePath(site, page.path))
         problems.push(`${page.path}: path must ${site.trailingSlash === false ? "not " : ""}end in a slash`);
-    problems.push(...alternateProblems(site, pages, page));
+    problems.push(...alternateProblems(site, pages, page), ...publishedProblems(page));
     const ancestors = ancestorProblem(pages, page);
     if (ancestors) {
         problems.push(ancestorMessage(page, ancestors));

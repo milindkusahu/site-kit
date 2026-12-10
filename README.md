@@ -167,6 +167,22 @@ The kit draws nothing itself: the layout is the one the design gate chose. Text 
 
 Put a key in `site-kit.config.json`: `"indexnow": { "key": "<8 to 128 letters, digits or dashes>" }` (generate one with `node -e "console.log(crypto.randomUUID().replaceAll('-',''))"`). The key is public by design: it is served as a file. End the build with `site-kit indexnow key` (writes `dist/<key>.txt`; pass a directory to change it), so the key file ships with every deploy. After a production deploy, `site-kit indexnow ping https://<domain>` reads the live `/sitemap.xml` (following a sitemap index), checks that `/<key>.txt` serves the key, then POSTs the URLs to `https://api.indexnow.org/indexnow` in batches of 10,000, keeping only URLs on that host. It exits 0 only on 200 or 202. `--dry-run` reads the sitemap and prints the count without sending anything.
 
+### Schema validity (1.48.0+)
+
+The audit checks that structured data is complete, not only present. `tech/schema-props` fails a VideoObject without `name`, `thumbnailUrl` or `uploadDate`, an Article (or BlogPosting, NewsArticle) without an `image` or an author with a `url`, and any node whose `dateModified` is before its `datePublished`. With `--launch`, `tech/schema-sameas` also fails an Article author or a publisher with no `sameAs`. Add `published: "YYYY-MM-DD"` to a page in `SITE_PAGES` so `datePublished` is the real first-publish date; without it `lastUpdated` is still used, so existing output doesn't change. `seo.problems()` fails a `published` that isn't a real date or is after `lastUpdated`.
+
+### Internal link rules (1.48.0+)
+
+These rules count only links inside a page's `<main>`: nav and footer links don't count. `links/contextual-inbound` needs 2 or more links from other pages' main content to every indexable page except the home. `links/brief-anchor` checks that each internal link a page's brief plans (`internalLinks` in `docs/briefs/`) is in its main content with the planned anchor; a planned link to a page the crawl didn't find (a later release) is skipped. `links/anchor-conflict` fails one anchor text that points to two different pages. `links/depth` fails a page more than 3 clicks from the home page; it follows every internal link, nav included, because depth is about crawl reach. `tech/orphan` is unchanged.
+
+### Sitemap images, srcset and theme pairs (1.48.0+)
+
+End the build with `site-kit sitemap-images`, for example `astro build && site-kit redirects && site-kit sitemap-images && site-kit markdown`. It reads each built page's `<main>` and adds its content images to that page's entry in `dist/sitemap.xml` (or the child sitemaps of an index) as `image:image`, so the sitemap needs no hand list. It skips decorative, tiny (under 100 px), empty-alt, `data:` and SVG images and images on other origins, keeps hand-listed entries, and running it twice changes nothing. The audit fails `tech/sitemap-images` when a page's content images are missing from its sitemap entry, `onpage/img-srcset` when an image with a `width` over 800 has no `srcset` (and `sizes` with `w` descriptors), and `onpage/theme-pair` when light and dark copies of one image are two `<img>` tags switched by CSS instead of one `<picture>` with a `<source media="(prefers-color-scheme: dark)">`.
+
+### Near-duplicate titles and the IndexNow key (1.48.0+)
+
+`onpage/near-duplicate-title` fails two indexable pages whose titles have the same words once case, punctuation, stop words, word order and the shared ` | Brand` suffix are ignored. Direction still counts, so "PNG to JPG" and "JPG to PNG" pass (also Spanish "a": "png a jpg"). Exact repeats stay `onpage/duplicate-title`. With `--launch`, `tech/indexnow-key` fails unless the site has an IndexNow key (`indexnow.key` in `site-kit.config.json`, or a bare `public/<key>.txt` holding its own name) and serves `/<key>.txt` with exactly that key. The workflow's deploy hook pings IndexNow with only the URLs whose sitemap `lastmod` changed.
+
 ### Analytics and verification tags (1.7.0+)
 
 ```astro

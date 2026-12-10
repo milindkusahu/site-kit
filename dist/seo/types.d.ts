@@ -36,6 +36,8 @@ export type SitePage = {
     readonly breadcrumb: string;
     readonly parent: string | null;
     readonly lastUpdated: string;
+    /** YYYY-MM-DD the page first went live. Becomes the article's datePublished; without it, lastUpdated is used. */
+    readonly published?: string;
     readonly indexable: boolean;
     readonly inNav: boolean;
     readonly inFooter: boolean;

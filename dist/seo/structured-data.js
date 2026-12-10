@@ -146,7 +146,7 @@ export function articleNode(site, page, meta) {
         description: meta.description,
         mainEntityOfPage: { "@id": PAGE_NODE_ID.webpage(meta.canonical) },
         dateModified: page.lastUpdated,
-        datePublished: page.lastUpdated,
+        datePublished: page.published ?? page.lastUpdated,
         author: { "@id": nodeIds(site).author },
         publisher: { "@id": nodeIds(site).organization },
         image: meta.ogImage,
