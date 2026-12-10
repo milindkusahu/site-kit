@@ -115,3 +115,10 @@ describe("links/brief-anchor containment", () => {
     expect(only(run(pages, planned), "links/brief-anchor")).toHaveLength(0);
   });
 });
+
+describe("links/anchor-conflict targets", () => {
+  it("ignores links to files that are not crawled pages", () => {
+    const pages = [page("/", { main: a("/a.pdf", "download") + a("/b.pdf", "download") })];
+    expect(only(run(pages), "links/anchor-conflict")).toHaveLength(0);
+  });
+});

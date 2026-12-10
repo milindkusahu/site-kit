@@ -69,11 +69,12 @@ function checkDepth(ctx, nodes) {
 
 function checkAnchorConflict(ctx, nodes) {
   const targets = new Map();
+  const known = new Set(nodes.map((n) => n.path));
   for (const { main } of nodes) {
-    for (const { anchor, to } of main) if (anchor) targets.set(anchor, new Set([...(targets.get(anchor) ?? []), to]));
+    for (const { anchor, to } of main) if (anchor && known.has(to)) targets.set(anchor, new Set([...(targets.get(anchor) ?? []), to]));
   }
   for (const [anchor, set] of targets) {
-    if (set.size > 1) ctx.fail("links/anchor-conflict", [...set][0], `The anchor "${anchor}" points to ${set.size} different pages (${[...set].join(", ")}). Give each page its own anchor text.`);
+    if (set.size > 1) ctx.fail("links/anchor-conflict", [...set][0], `The anchor "${anchor}" points to ${set.size} different pages (${[...set].slice(0, 3).join(", ")}). Give each page its own anchor text.`);
   }
 }
 
