@@ -105,7 +105,7 @@ async function redirects() {
 
 async function sitemapImages() {
   const { writeSitemapImages } = await kitModule("assets/sitemap-images.mjs");
-  const dir = rest.find((a) => !a.startsWith("--")) ?? loadConfig().redirects?.dir ?? "dist";
+  const dir = rest.find((a) => !a.startsWith("--")) ?? "dist";
   const { files, added } = writeSitemapImages(dir);
   process.stdout.write(`Sitemap images: ${added} image(s) added in ${files.length} sitemap file(s) in ${dir}.\n`);
   return 0;

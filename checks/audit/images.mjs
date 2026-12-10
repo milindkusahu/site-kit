@@ -58,10 +58,16 @@ const sourceKey = (img) => {
   return src.replace(/(^|[-_./@])(light|dark)(?=$|[-_./])/g, "$1");
 };
 
+// A plain class such as ti-dark or img-light (a Tailwind variant like dark:invert doesn't count).
+function hasThemeToken(classes) {
+  const tokens = classes.split(/\s+/).filter((c) => !c.includes(":")).flatMap((c) => c.split(/[-_]/));
+  return tokens.includes("dark") || tokens.includes("light");
+}
+
 function isSwitched(img, hidingClasses) {
   const classes = img.getAttribute("class") ?? "";
   const inDarkPicture = img.parentNode?.querySelector?.("source[media*=prefers-color-scheme]");
-  return !inDarkPicture && (SWITCH_CLASS.test(classes) || classes.split(/\s+/).some((c) => hidingClasses.has(c)));
+  return !inDarkPicture && (SWITCH_CLASS.test(classes) || hasThemeToken(classes) || classes.split(/\s+/).some((c) => hidingClasses.has(c)));
 }
 
 function isPair(a, b) {

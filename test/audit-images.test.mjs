@@ -62,6 +62,11 @@ describe("onpage/theme-pair", () => {
     expect(await run(checkThemePairs, page)).toHaveLength(1);
   });
 
+  it("fails a pair marked with plain theme classes such as ti-light and ti-dark", async () => {
+    const page = pair('<img class="ti-light" src="/flow.webp" alt="Flow" width="600" height="400">', '<img class="ti-dark" src="/flow-dark.webp" alt="Flow" width="600" height="400">');
+    expect(await run(checkThemePairs, page)).toHaveLength(1);
+  });
+
   it("passes one picture with a dark source", async () => {
     const page = make(`${PROD}/p/`, '<picture><source media="(prefers-color-scheme: dark)" srcset="/ui-dark.webp"><img src="/ui-light.webp" alt="The editor" width="600" height="400"></picture>');
     expect(await run(checkThemePairs, page)).toEqual([]);
