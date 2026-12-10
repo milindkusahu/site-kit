@@ -14,7 +14,7 @@ The code every Next.js and Astro site of mine shares, kept in one place. Fix a b
 | Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures,layout,gestures,files}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, `playwright/layout` (1.24.0+: `unevenSiblings(page, { tolerance })`, below), `playwright/gestures` (1.35.0+: `swipe(page, from, by)`; 1.45.0+: `pinch` and `androidBack`, below), `playwright/files` (1.45.0+: what a download really holds, below), and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
 | Audit | `@milindkusahu/site-kit/audit` | The crawler behind `site-kit audit` |
 | Markdown Worker | `dist/agent/worker.js`, `site-kit markdown` | Serves a Markdown copy of each page to agents that ask for it (see below) |
-| CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `ci-budget`, `audit`, `cwv`, `ui`, `assets`, `markdown`, `redirects`, `indexnow`, `headers` |
+| CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `ci-budget`, `audit`, `cwv`, `ui`, `assets`, `og`, `markdown`, `redirects`, `indexnow`, `headers` |
 
 Run `bunx site-kit` in a project for the full command list.
 
@@ -87,7 +87,7 @@ Brand images (1.43.0+): the tab icon and the share card are designed, never the 
 
 - `favicon.svg` now holds both cuts when `icon16` is set: the full mark, and the 16 px cut behind an `@media (max-width:24px)` query inside the SVG, which Chrome evaluates at the size it draws the icon. Browsers pick the SVG over every PNG, so link it in the head: `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`.
 - `ogCard` (optional): path to the site's designed 1200 x 630 SVG share card, rendered to `public/og/default.png`. Without it the kit writes its text-only placeholder card, tagged as generic.
-- Per page: pass `ogImage` to `buildRouteMetadata` with each page's own card (a project script renders them from the designed template with that page's real content).
+- Per page: pass `ogImage` to `buildRouteMetadata` with each page's own card, rendered by `site-kit og` (1.47.0+, below) from the designed template with that page's real content.
 - A page's own share card goes in its `SITE_PAGES` entry as `ogImage` (a site path, 1.44.0+). `buildRouteMetadata` uses it for `og:image` and `twitter:image`, and the schema's Article and WebApplication images follow it. `options.ogImage` still wins, and pages without one fall back to `/og/default.png`.
 - `bun run audit` fails: a page without the SVG favicon link (`tech/favicon`) or any of `og:title`, `og:description`, `og:url`, `og:image`, `og:image:alt`, `og:image:width`, `og:image:height`, `og:logo` (`brand/og-tags`); a `/favicon.svg` that isn't served as `image/svg+xml`; and a share image that isn't a 1200 x 630 image (`brand/og-image`). With `--launch` (1.43.1+; Step 1 and every deploy run it) it also fails the kit's placeholder initial (`brand/generic-icon`), its placeholder card (`brand/og-generic`) and one card shared by two or more indexable pages (`brand/og-shared`), the same way it fails `[Replace:` text. `og:logo` isn't in the Open Graph spec, but common validators flag a page without it; point it at the 512 px icon.
 
@@ -156,6 +156,12 @@ The audit's `tech/schema` (1.28.1+) treats a locale home (a page whose `x-defaul
 End an Astro build with `astro build && site-kit redirects && site-kit markdown`. `site-kit redirects [dir]` (default `dist`) finds every built page (`<path>/index.html`) and writes `/<path> /<path>/ 301`, `/<path>/index.html /<path>/ 301` (1.14.0+) and `/index.html / 301` into `<dir>/_redirects`, so Cloudflare's `auto-trailing-slash` never answers with a 307. Rules from `public/_redirects` stay first and win; a source they already redirect isn't doubled. Running it twice gives the same file. It fails past Cloudflare's 2,000 static rules.
 
 A site whose pages are built as files with no trailing slash (Astro `build.format: "file"`, `about.html` served at `/about`) sets `"redirects": { "trailingSlash": false, "status": 308 }` in `site-kit.config.json` (1.30.0+). The command then writes `/<page>/ /<page> <status>` for every `<page>.html` except the home and `404.html` (`status` defaults to 301).
+
+### Per-page share cards (1.47.0+)
+
+`site-kit og` renders one 1200 x 630 PNG per page from the site's own designed card layout, so a site never hand-writes a render script. Point `site-kit.config.json` at the layout module: `"og": { "layout": "design/brand/og/cards.mjs" }` (`dir` defaults to `public/og`). The module exports `cards`, one entry per page with a `slug` (lowercase letters, digits and dashes, no two alike) and whatever else the layout needs (headline, sub line, photo), and `html(card)`, which returns the card's whole HTML document. For each card the command writes `<slug>.html` next to the layout, so the layout's relative font and photo URLs resolve from its own folder and every card's source can be committed, then opens it in Playwright's Chromium at 1200 x 630, waits for the fonts and saves `<dir>/<slug>.png`. It needs `@playwright/test` and its Chromium in the project. It overwrites `<slug>.html` and `<slug>.png` each run, so keep nothing else of that name in the layout's folder, and it leaves the files of a card you remove from `cards`: delete those yourself. An error in `html(card)` or in the render names its card. Point each page's `ogImage` in `SITE_PAGES` at its card (`/og/<slug>.png`); `bun run audit` then fails a page whose card is missing or the wrong size, and with `--launch` two pages that share one (`brand/og-*`, above).
+
+The kit draws nothing itself: the layout is the one the design gate chose. Text anti-aliasing differs between macOS and Windows, so cards rendered on the two machines differ in the text pixels; render and commit them from one machine.
 
 ### IndexNow (1.17.0+)
 

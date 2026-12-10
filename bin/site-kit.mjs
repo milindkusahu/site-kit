@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { headerOptions, loadConfig } from "./config.mjs";
 
 const [command, ...rest] = process.argv.slice(2);
@@ -102,6 +103,18 @@ async function redirects() {
   return 0;
 }
 
+async function og() {
+  const { renderCards } = await kitModule("assets/og.mjs");
+  const options = loadConfig().og;
+  if (!options?.layout) throw new Error('Set "og": { "layout": "<path to the card layout module>" } in site-kit.config.json. The module exports cards (one per page, each with a slug) and html(card).');
+  const layoutFile = path.resolve(options.layout);
+  const outDir = path.resolve(options.dir ?? "public/og");
+  const layout = await import(pathToFileURL(layoutFile).href);
+  const slugs = await renderCards({ layout, layoutDir: path.dirname(layoutFile), outDir });
+  process.stdout.write(`OG cards: ${slugs.length} written to ${path.relative(process.cwd(), outDir) || "."}, sources next to ${options.layout}.\n`);
+  return 0;
+}
+
 async function sitemapUrls(origin) {
   const { loadSitemap } = await kitModule("checks/audit/technical.mjs");
   const problems = [];
@@ -150,6 +163,7 @@ const COMMANDS = {
   cwv: { run: () => asScript("checks/cwv.mjs").then(() => process.exitCode ?? 0), help: "<base-url> [/path ...]  Lighthouse median of 3, mobile and desktop budgets" },
   ui: { run: () => asScript("checks/ui.mjs").then(() => process.exitCode ?? 0), help: "<url> [actions]  screenshot a page at phone and desktop widths" },
   assets: { run: assets, help: "icons, favicon, OG card, public/sw.js and the headers file from site-kit.config.json" },
+  og: { run: og, help: "one 1200 x 630 share card per page from the site's designed layout (og.layout in site-kit.config.json) into public/og/<slug>.png" },
   markdown: { run: markdown, help: "[dir]  after the build, write a markdown copy of every page for site-kit's Worker to serve to agents" },
   redirects: { run: redirects, help: "[dir]  after the build, 301 each page without its trailing slash, and its index.html, in <dir>/_redirects" },
   indexnow: { run: indexnow, help: "key [dir] | ping https://<domain> [--dry-run]  write the key file after the build; ping IndexNow with the live sitemap's URLs" },
