@@ -1,4 +1,5 @@
-import { contentImageElements, contentImages } from "../../assets/sitemap-images.mjs";
+import { contentImageElements, contentImages, unescapeXml } from "../../assets/sitemap-images.mjs";
+import { themePairs } from "./theme-pairs.mjs";
 import { fetchRaw } from "./fetch.mjs";
 import { isNoindex } from "./html.mjs";
 
@@ -32,61 +33,11 @@ export function checkImageSrcset(ctx, page) {
   }
 }
 
-const SWITCH_CLASS = /(^|\s)(dark:(hidden|block|inline|inline-block|flex|grid)|(light|dark)-(only|mode|theme|img|image)|(only|show|hide)-(light|dark))(\s|$)/;
-
-function schemeClasses(root) {
-  const names = new Set();
-  for (const style of root.querySelectorAll("style")) {
-    for (const block of schemeBlocks(style.textContent)) for (const m of block.matchAll(/\.([\w-]+)/g)) names.add(m[1]);
-  }
-  return names;
-}
-
-function schemeBlocks(css) {
-  const blocks = [];
-  for (const start of css.matchAll(/@media[^{]*prefers-color-scheme[^{]*\{/g)) {
-    let depth = 1;
-    let i = start.index + start[0].length;
-    for (; i < css.length && depth > 0; i += 1) depth += css[i] === "{" ? 1 : css[i] === "}" ? -1 : 0;
-    blocks.push(css.slice(start.index + start[0].length, i));
-  }
-  return blocks;
-}
-
-const sourceKey = (img) => {
-  const src = (img.getAttribute("src") ?? "").split(/[?#]/)[0].toLowerCase();
-  return src.replace(/(^|[-_./@])(light|dark)(?=$|[-_./])/g, "$1");
-};
-
-// A plain class such as ti-dark or img-light (a Tailwind variant like dark:invert doesn't count).
-function hasThemeToken(classes) {
-  const tokens = classes.split(/\s+/).filter((c) => !c.includes(":")).flatMap((c) => c.split(/[-_]/));
-  return tokens.includes("dark") || tokens.includes("light");
-}
-
-function isSwitched(img, hidingClasses) {
-  const classes = img.getAttribute("class") ?? "";
-  const inDarkPicture = img.parentNode?.querySelector?.("source[media*=prefers-color-scheme]");
-  return !inDarkPicture && (SWITCH_CLASS.test(classes) || hasThemeToken(classes) || classes.split(/\s+/).some((c) => hidingClasses.has(c)));
-}
-
-function isPair(a, b) {
-  const alt = (a.getAttribute("alt") ?? "").trim().toLowerCase();
-  const sameAlt = alt !== "" && alt === (b.getAttribute("alt") ?? "").trim().toLowerCase();
-  const nameKey = sourceKey(a);
-  const namePair = nameKey !== "" && nameKey === sourceKey(b) && a.getAttribute("src") !== b.getAttribute("src");
-  return sameAlt || namePair;
-}
-
-/** onpage/theme-pair: light and dark copies of one image, one hidden by CSS, belong in one <picture>. */
+/** onpage/theme-pair: light and dark copies of one image, one hidden by CSS, belong in one <picture> or the hidden twin must be aria-hidden with alt="". */
 export function checkThemePairs(ctx, page) {
   if (isNoindex(page)) return;
-  const hiding = schemeClasses(page.root);
-  const imgs = contentImageElements(page.main);
-  const switched = new Set(imgs.filter((img) => isSwitched(img, hiding)));
-  for (const [i, a] of imgs.entries()) {
-    const b = imgs.slice(i + 1).find((other) => (switched.has(a) || switched.has(other)) && isPair(a, other));
-    if (b) ctx.fail("onpage/theme-pair", page.url, `${a.getAttribute("src")} and ${b.getAttribute("src")} look like a light and dark pair hidden with CSS. Use one <picture> with <source media="(prefers-color-scheme: dark)"> so the page ships and lists one image.`);
+  for (const [a, b] of themePairs(contentImageElements(page.main), page.root)) {
+    ctx.fail("onpage/theme-pair", page.url, `${a.getAttribute("src")} and ${b.getAttribute("src")} look like a light and dark pair hidden with CSS, so the page ships and lists two described copies of one image. Either use one <picture> with <source media="(prefers-color-scheme: dark)">, or, for a manual theme toggle, mark the dark twin aria-hidden="true" with alt="".`);
   }
 }
 
@@ -108,7 +59,7 @@ export async function loadSitemapImages(ctx) {
   for (const body of await readChildren(ctx, res.body)) {
     for (const block of body.match(/<url>[\s\S]*?<\/url>/g) ?? []) {
       const loc = LOC.exec(block)?.[1];
-      if (loc) entries.set(new URL(loc).pathname, new Set([...block.matchAll(IMAGE_LOC)].map((m) => keyOf(m[1]))));
+      if (loc) entries.set(new URL(loc).pathname, new Set([...block.matchAll(IMAGE_LOC)].map((m) => keyOf(unescapeXml(m[1])))));
     }
   }
   return entries;
@@ -120,7 +71,7 @@ export async function checkSitemapImages(ctx, pages) {
   for (const page of pages) {
     const listed = entries.get(new URL(page.url).pathname);
     if (!listed || isNoindex(page) || !ctx.sitemapSet.has(page.url)) continue;
-    const images = contentImages(page.main, page.url).map(keyOf);
+    const images = contentImages(page.main, page.url, page.root).map(keyOf);
     if (images.length > 0 && !images.some((k) => listed.has(k))) ctx.fail("tech/sitemap-images", page.url, `${images.length} content image(s) but none in the sitemap entry. Run site-kit sitemap-images after the build.`);
   }
 }
