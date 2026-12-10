@@ -167,19 +167,19 @@ The kit draws nothing itself: the layout is the one the design gate chose. Text 
 
 Put a key in `site-kit.config.json`: `"indexnow": { "key": "<8 to 128 letters, digits or dashes>" }` (generate one with `node -e "console.log(crypto.randomUUID().replaceAll('-',''))"`). The key is public by design: it is served as a file. End the build with `site-kit indexnow key` (writes `dist/<key>.txt`; pass a directory to change it), so the key file ships with every deploy. After a production deploy, `site-kit indexnow ping https://<domain>` reads the live `/sitemap.xml` (following a sitemap index), checks that `/<key>.txt` serves the key, then POSTs the URLs to `https://api.indexnow.org/indexnow` in batches of 10,000, keeping only URLs on that host. It exits 0 only on 200 or 202. `--dry-run` reads the sitemap and prints the count without sending anything.
 
-### Schema validity (1.48.0+)
+### Schema validity (2.0.0+)
 
-The audit checks that structured data is complete, not only present. `tech/schema-props` fails a VideoObject without `name`, `thumbnailUrl` or `uploadDate`, an Article (or BlogPosting, NewsArticle) without an `image` or an author with a `url`, and any node whose `dateModified` is before its `datePublished`. With `--launch`, `tech/schema-sameas` also fails an Article author or a publisher with no `sameAs`. Add `published: "YYYY-MM-DD"` to a page in `SITE_PAGES` so `datePublished` is the real first-publish date; without it `lastUpdated` is still used, so existing output doesn't change. `seo.problems()` fails a `published` that isn't a real date or is after `lastUpdated`.
+The audit checks that structured data is complete, not only present. `tech/schema-props` fails a VideoObject without `name`, `thumbnailUrl` or `uploadDate`, an Article (or BlogPosting, NewsArticle) without an `image` or an author with a `url`, and any node whose `dateModified` is before its `datePublished`. With `--launch`, `tech/schema-sameas` also fails an Article author or a publisher with no `sameAs`, once per author or publisher. A string author, or a dateModified earlier in the day than a date-only datePublished, are read the way search engines read them. Add `published: "YYYY-MM-DD"` to a page in `SITE_PAGES` so `datePublished` is the real first-publish date; without it `lastUpdated` is still used, so existing output doesn't change. `seo.problems()` fails a `published` that isn't a real date or is after `lastUpdated`.
 
-### Internal link rules (1.48.0+)
+### Internal link rules (2.0.0+)
 
-These rules count only links inside a page's `<main>`: nav and footer links don't count. `links/contextual-inbound` needs 2 or more links from other pages' main content to every indexable page except the home. `links/brief-anchor` checks that each internal link a page's brief plans (`internalLinks` in `docs/briefs/`) is in its main content with the planned anchor; a planned link to a page the crawl didn't find (a later release) is skipped. `links/anchor-conflict` fails one anchor text that points to two different pages. `links/depth` fails a page more than 3 clicks from the home page; it follows every internal link, nav included, because depth is about crawl reach. `tech/orphan` is unchanged.
+These rules count only links inside a page's `<main>`: nav and footer links don't count. `links/contextual-inbound` needs 2 or more links from other pages' main content to every indexable page except the home and trust pages (`<main data-page-type>` of legal, contact, changelog, about, author or utility: Milind, 2026-12-10). A page with no `data-page-type` is checked, so a site that doesn't set it sees its legal pages fail until it does. `links/brief-anchor` checks that each internal link a page's brief plans (`internalLinks` in `docs/briefs/`) is in its main content with the planned anchor; a planned link to a page the crawl didn't find (a later release) is skipped. `links/anchor-conflict` fails one anchor text that points to two different pages of the same language (`<html lang>`), so a translated page's link to its own locale's twin passes. `links/depth` fails a page more than 3 clicks from the home page; it follows every internal link, nav included, because depth is about crawl reach. `tech/orphan` is unchanged.
 
-### Sitemap images, srcset and theme pairs (1.48.0+)
+### Sitemap images, srcset and theme pairs (2.0.0+)
 
-End the build with `site-kit sitemap-images`, for example `astro build && site-kit redirects && site-kit sitemap-images && site-kit markdown`. It reads each built page's `<main>` and adds its content images to that page's entry in `dist/sitemap.xml` (or the child sitemaps of an index) as `image:image`, so the sitemap needs no hand list. It skips decorative, tiny (under 100 px), empty-alt, `data:` and SVG images and images on other origins, keeps hand-listed entries, and running it twice changes nothing. The audit fails `tech/sitemap-images` when a page's content images are missing from its sitemap entry, `onpage/img-srcset` when an image with a `width` over 800 has no `srcset` (and `sizes` with `w` descriptors), and `onpage/theme-pair` when light and dark copies of one image are two `<img>` tags switched by CSS instead of one `<picture>` with a `<source media="(prefers-color-scheme: dark)">`.
+End the build with `site-kit sitemap-images`, for example `astro build && site-kit redirects && site-kit sitemap-images && site-kit markdown`. It reads each built page's `<main>` and adds its content images to that page's entry in `dist/sitemap.xml` (or the child sitemaps of an index) as `image:image`, so the sitemap needs no hand list. It skips decorative, tiny (under 100 px), empty-alt, `data:` and SVG images, images on other origins, images marked `data-markdown="skip"` and the dark half of a light and dark pair, keeps hand-listed entries, and running it twice changes nothing. The audit fails `tech/sitemap-images` when a page's content images are missing from its sitemap entry, `onpage/img-srcset` when an image with a `width` over 800 has no `srcset` (and `sizes` with `w` descriptors), and `onpage/theme-pair` when light and dark copies of one image are two `<img>` tags switched by CSS instead of one `<picture>` with a `<source media="(prefers-color-scheme: dark)">`, or a dark twin hidden with `aria-hidden="true"` and `alt=""`. The twin is the way to go on a site with a manual theme toggle, which a `<picture>` can't follow.
 
-### Near-duplicate titles and the IndexNow key (1.48.0+)
+### Near-duplicate titles and the IndexNow key (2.0.0+)
 
 `onpage/near-duplicate-title` fails two indexable pages whose titles have the same words once case, punctuation, stop words, word order and the shared ` | Brand` suffix are ignored. Direction still counts, so "PNG to JPG" and "JPG to PNG" pass (also Spanish "a": "png a jpg"). Exact repeats stay `onpage/duplicate-title`. With `--launch`, `tech/indexnow-key` fails unless the site has an IndexNow key (`indexnow.key` in `site-kit.config.json`, or a bare `public/<key>.txt` holding its own name) and serves `/<key>.txt` with exactly that key. The workflow's deploy hook pings IndexNow with only the URLs whose sitemap `lastmod` changed.
 
@@ -250,6 +250,16 @@ Optional settings go in `site-kit.config.json`: `"markdown": { "dir": "dist", "s
 **Cost.** Static files never count as Worker requests. Page requests that match `run_worker_first` do. Workers Free allows 100,000 Worker requests a day (it resets at midnight UTC). Past that limit, page requests fail with an error instead of falling back to the static file. Workers Paid ($5 a month, 10 million requests included) covers it. Use Workers Paid on any site that could pass about 100,000 page views a day.
 
 `site-kit audit <live-url> --launch` checks that the homepage answers `Accept: text/markdown` with Markdown. Local and preview hosts skip that check, because `astro preview` doesn't run the Worker. The Playwright helper covers it there.
+
+## Upgrading to 2.0.0
+
+2.0.0 adds audit rules that fail pages 1.x passed, so the weekly sweep reports it instead of merging it. Move each site in its own session: bump to `#v2.0.0`, run `bun run check`, and fix what fails. On 2026-12-10 builds, the usual work is:
+
+- `srcset` and `sizes` on content images wider than 800 px (`onpage/img-srcset`).
+- Light and dark screenshot twins: one `<picture>`, or `aria-hidden="true"` and `alt=""` on the dark twin (`onpage/theme-pair`).
+- `data-page-type` on every page's `<main>`, then 2 body links to each content page (`links/contextual-inbound`).
+- Links and anchors the briefs plan (`links/brief-anchor`), and `site-kit sitemap-images` at the end of the build.
+- Before launch: `sameAs` for the author and publisher, and an IndexNow key.
 
 ## Releasing
 
