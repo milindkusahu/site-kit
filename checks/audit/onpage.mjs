@@ -52,6 +52,53 @@ export function checkDuplicates(ctx, pages, key, rule) {
   }
 }
 
+const STOP_WORDS = new Set(["a", "an", "the", "and", "or", "of", "for", "in", "on", "with", "your", "is", "how", "online", "free", "to", "vs", "versus", "into"]);
+// "png to jpg" and "jpg to png" are different searches, so word order is dropped except for direction:
+// the words either side of the first to/vs/into are kept as "from>to". Everything else is a sorted set.
+const DIRECTION = new Set(["to", "vs", "versus", "into", "a"]); // "a" is Spanish "a" (png a jpg)
+const BRAND_SEPARATOR = /\s+[|\u00b7\u2013-]\s+(?=[^|\u00b7\u2013-]+$)/;
+
+function titleWords(title) {
+  return title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+}
+
+export function titleKey(title) {
+  const words = titleWords(title);
+  const at = words.findIndex((w, i) => i > 0 && DIRECTION.has(w));
+  const direction = at > 0 && words[at + 1] ? `${words[at - 1]}>${words[at + 1]}` : "";
+  const set = [...new Set(words.filter((w) => !STOP_WORDS.has(w)))].sort();
+  return `${set.join(" ")}|${direction}`;
+}
+
+/** The trailing " | Brand" segment shared by at least two titles and half of them, or "". */
+function sharedBrand(titles) {
+  const counts = new Map();
+  for (const t of titles) {
+    const brand = t.split(BRAND_SEPARATOR)[1];
+    if (brand) counts.set(brand.trim().toLowerCase(), (counts.get(brand.trim().toLowerCase()) ?? 0) + 1);
+  }
+  const [top = ["", 0]] = [...counts].sort((a, b) => b[1] - a[1]);
+  return top[1] >= 2 && top[1] * 2 >= titles.length ? top[0] : "";
+}
+
+function withoutBrand(title, brand) {
+  const [head, tail] = title.split(BRAND_SEPARATOR);
+  return brand && tail?.trim().toLowerCase() === brand ? head : title;
+}
+
+/** Titles that differ only in word order, case, punctuation or stop words. Exact repeats stay with onpage/duplicate-title. */
+export function checkNearDuplicateTitles(ctx, pages) {
+  const titled = pages.filter((p) => p.title);
+  const brand = sharedBrand(titled.map((p) => p.title));
+  const seen = new Map();
+  for (const p of titled) {
+    const key = titleKey(withoutBrand(p.title, brand));
+    const first = seen.get(key);
+    if (!first) seen.set(key, p);
+    else if (first.title !== p.title) ctx.fail("onpage/near-duplicate-title", p.url, `Title has the same words as ${first.url}: "${p.title}" and "${first.title}". Give each page its own search intent.`);
+  }
+}
+
 export function checkHeadings(ctx, page) {
   const all = headings(page.root);
   const h1s = all.filter((h) => h.level === 1);

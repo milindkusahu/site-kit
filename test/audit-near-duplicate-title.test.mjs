@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { checkNearDuplicateTitles, titleKey } from "../checks/audit/onpage.mjs";
+
+function run(titles) {
+  const problems = [];
+  const ctx = { fail: (rule, url, message) => problems.push({ rule, url, message }) };
+  checkNearDuplicateTitles(ctx, titles.map((title, i) => ({ url: `https://x.test/p${i}`, title })));
+  return problems;
+}
+
+describe("near-duplicate titles", () => {
+  it("ignores word order, case, punctuation and stop words", () => {
+    expect(titleKey("PNG to JPG Converter")).toBe(titleKey("Converter: png to jpg!"));
+    expect(titleKey("The Best Font Generator")).toBe(titleKey("font generator best"));
+  });
+
+  it("keeps conversion direction", () => {
+    expect(titleKey("PNG to JPG")).not.toBe(titleKey("JPG to PNG"));
+    expect(titleKey("Convertir PNG a JPG")).not.toBe(titleKey("Convertir JPG a PNG"));
+    expect(titleKey("A vs B")).not.toBe(titleKey("B vs A"));
+  });
+
+  it("flags two pages with the same words", () => {
+    const problems = run(["PNG to JPG Converter | Site", "Converter png to jpg | Site", "Resize Photos | Site"]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ rule: "onpage/near-duplicate-title", url: "https://x.test/p1" });
+    expect(problems[0].message).toContain("https://x.test/p0");
+  });
+
+  it("passes opposite directions and different words", () => {
+    expect(run(["PNG to JPG | Site", "JPG to PNG | Site", "PNG to WebP | Site"])).toEqual([]);
+  });
+
+  it("removes the shared site-name suffix", () => {
+    expect(run(["Resize Photos | Acme", "Crop | Acme", "Rotate | Acme", "Photos Resize"])).toHaveLength(1);
+    expect(run(["Resize Photos | Acme", "Photos Resize | Other", "Crop | Acme"])).toHaveLength(0);
+  });
+
+  it("leaves exact duplicates to onpage/duplicate-title", () => {
+    expect(run(["Resize Photos", "Resize Photos"])).toEqual([]);
+  });
+});
