@@ -76,6 +76,20 @@ describe("createSeo", () => {
     expect(problems).toContain("Duplicate title");
   });
 
+  it("takes datePublished from published, and from lastUpdated when published is absent", () => {
+    const seo = createSeo(site, [page("/", { type: "home" }), page("/g/", { type: "howto", published: "2026-01-05" }), page("/h/", { type: "howto" })]);
+    expect(seo.article("/g/")).toMatchObject({ datePublished: "2026-01-05", dateModified: "2026-11-22" });
+    expect(seo.article("/h/")).toMatchObject({ datePublished: "2026-11-22", dateModified: "2026-11-22" });
+  });
+
+  it("reports a published date that is malformed or after lastUpdated", () => {
+    const seo = createSeo(site, [page("/", { type: "home" }), page("/a/", { published: "5 Jan 2026" }), page("/b/", { published: "2027-01-01" }), page("/c/", { published: "2026-02-31" })]);
+    const problems = seo.problems().join("\n");
+    expect(problems).toContain('/a/: published "5 Jan 2026" must be YYYY-MM-DD');
+    expect(problems).toContain("/b/: published 2027-01-01 is after lastUpdated 2026-11-22");
+    expect(problems).toContain('/c/: published "2026-02-31" must be YYYY-MM-DD');
+  });
+
   it("reports a parent loop instead of hanging", () => {
     const seo = createSeo(site, [page("/", { type: "home", parent: "/" }), page("/a/", { parent: "/b/" }), page("/b/", { parent: "/a/" })]);
     const problems = seo.problems().join("\n");

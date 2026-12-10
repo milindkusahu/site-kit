@@ -41,13 +41,25 @@ function ancestorMessage(page: SitePage, problem: AncestorProblem): string {
   return problem.at === page.path ? `${page.path}: parent loop, the page is its own ancestor` : `${page.path}: its ancestors loop at ${problem.at}`;
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isRealDate(value: string): boolean {
+  return ISO_DATE.test(value) && new Date(value).toISOString().startsWith(value);
+}
+
+function publishedProblems(page: SitePage): string[] {
+  if (page.published === undefined) return [];
+  if (!isRealDate(page.published)) return [`${page.path}: published "${page.published}" must be YYYY-MM-DD`];
+  return page.published > page.lastUpdated ? [`${page.path}: published ${page.published} is after lastUpdated ${page.lastUpdated}`] : [];
+}
+
 function pageProblems(site: SiteConfig, pages: readonly SitePage[], page: SitePage): string[] {
   const problems: string[] = [];
   const meta = buildRouteMetadata(site, page);
   if (meta.title.length < TITLE_LIMITS.min || meta.title.length > TITLE_LIMITS.max) problems.push(`${page.path}: title is ${meta.title.length} characters (${TITLE_LIMITS.min} to ${TITLE_LIMITS.max}): "${meta.title}"`);
   if (page.description.length < DESCRIPTION_LIMITS.min || page.description.length > DESCRIPTION_LIMITS.max) problems.push(`${page.path}: description is ${page.description.length} characters (${DESCRIPTION_LIMITS.min} to ${DESCRIPTION_LIMITS.max})`);
   if (page.path !== sitePath(site, page.path)) problems.push(`${page.path}: path must ${site.trailingSlash === false ? "not " : ""}end in a slash`);
-  problems.push(...alternateProblems(site, pages, page));
+  problems.push(...alternateProblems(site, pages, page), ...publishedProblems(page));
   const ancestors = ancestorProblem(pages, page);
   if (ancestors) {
     problems.push(ancestorMessage(page, ancestors));

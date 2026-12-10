@@ -10,6 +10,7 @@ import { headerProblems } from "../../headers/security.mjs";
 import { checkSimilarity } from "./similarity.mjs";
 import { releaseTooEarly } from "../plan/macro.mjs";
 import { checkBrandHead, checkShareImages, checkSvgFavicon } from "./brand.mjs";
+import { checkSchemaProps } from "./schema-props.mjs";
 import { checkAgentReadiness, checkFaviconIco, checkHead, checkHreflang, checkManifest, checkQueryCanonical, checkRobots, checkSoft404, checkStructuredData, loadSitemap } from "./technical.mjs";
 
 export const CONTENT_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub"]);
@@ -88,6 +89,7 @@ async function checkPage(ctx, page, plan) {
   const canonical = checkHead(ctx, page);
   checkBrandHead(ctx, page);
   checkStructuredData(ctx, page);
+  checkSchemaProps(ctx, page);
   Object.assign(page, checkTitleAndDescription(ctx, page, ctx.lengthLimits));
   page.h1 = checkHeadings(ctx, page);
   checkImages(ctx, page);
