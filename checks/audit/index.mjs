@@ -4,6 +4,7 @@ import { brands, checkAiInputs } from "./ai-inputs.mjs";
 import { checkBrief, checkExternalLinks, checkInternalLinkNearTop, checkSemantics } from "./content.mjs";
 import { fetchRaw, follow, isPreviewHost, makeMapper } from "./fetch.mjs";
 import { isNoindex, parsePage } from "./html.mjs";
+import { checkImageRules } from "./images.mjs";
 import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, checkLinks, checkNearDuplicateTitles, checkParagraphs, checkPlaceholders, checkTitleAndDescription } from "./onpage.mjs";
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
@@ -175,6 +176,7 @@ export async function runAudit(base, options = {}) {
   checkSitemapAndOrphans(ctx, pages, inbound);
   checkLinkGraph(ctx, pages, plan.briefs);
   await checkHreflang(ctx, pages);
+  await checkImageRules(ctx, pages);
   checkSimilarity(ctx, pages);
   await checkSoft404(ctx);
   await checkRobots(ctx);

@@ -103,6 +103,14 @@ async function redirects() {
   return 0;
 }
 
+async function sitemapImages() {
+  const { writeSitemapImages } = await kitModule("assets/sitemap-images.mjs");
+  const dir = rest.find((a) => !a.startsWith("--")) ?? "dist";
+  const { files, added } = writeSitemapImages(dir);
+  process.stdout.write(`Sitemap images: ${added} image(s) added in ${files.length} sitemap file(s) in ${dir}.\n`);
+  return 0;
+}
+
 async function og() {
   const { renderCards } = await kitModule("assets/og.mjs");
   const options = loadConfig().og;
@@ -166,6 +174,7 @@ const COMMANDS = {
   og: { run: og, help: "one 1200 x 630 share card per page from the site's designed layout (og.layout in site-kit.config.json) into public/og/<slug>.png" },
   markdown: { run: markdown, help: "[dir]  after the build, write a markdown copy of every page for site-kit's Worker to serve to agents" },
   redirects: { run: redirects, help: "[dir]  after the build, 301 each page without its trailing slash, and its index.html, in <dir>/_redirects" },
+  "sitemap-images": { run: sitemapImages, help: "[dir]  after the build, add each page's content images to its sitemap.xml entry as image:image" },
   indexnow: { run: indexnow, help: "key [dir] | ping https://<domain> [--dry-run]  write the key file after the build; ping IndexNow with the live sitemap's URLs" },
   headers: { run: headers, help: "[--file]  print the security headers this project ships" },
 };
