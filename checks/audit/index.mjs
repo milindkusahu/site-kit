@@ -7,6 +7,7 @@ import { isNoindex, parsePage } from "./html.mjs";
 import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, checkLinks, checkParagraphs, checkPlaceholders, checkTitleAndDescription } from "./onpage.mjs";
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
+import { checkLinkGraph } from "./links.mjs";
 import { checkSimilarity } from "./similarity.mjs";
 import { releaseTooEarly } from "../plan/macro.mjs";
 import { checkBrandHead, checkShareImages, checkSvgFavicon } from "./brand.mjs";
@@ -169,6 +170,7 @@ export async function runAudit(base, options = {}) {
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "title", "onpage/duplicate-title");
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "description", "onpage/duplicate-description");
   checkSitemapAndOrphans(ctx, pages, inbound);
+  checkLinkGraph(ctx, pages, plan.briefs);
   await checkHreflang(ctx, pages);
   checkSimilarity(ctx, pages);
   await checkSoft404(ctx);
