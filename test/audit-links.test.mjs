@@ -122,3 +122,10 @@ describe("links/anchor-conflict targets", () => {
     expect(only(run(pages), "links/anchor-conflict")).toHaveLength(0);
   });
 });
+
+describe("links/brief-anchor and pages not built yet", () => {
+  it("skips a planned link to a page the crawl didn't find (a later release adds it)", () => {
+    const planned = { "/a/": [{ to: "/later/", anchor: "a later page" }, { to: "/b/", anchor: "page b" }] };
+    expect(only(run(hub(), planned), "links/brief-anchor")).toHaveLength(0);
+  });
+});

@@ -78,10 +78,13 @@ function checkAnchorConflict(ctx, nodes) {
   }
 }
 
+// A planned link to a page the crawl didn't find is skipped: that page ships in a later release, and the
+// step that builds it adds the link (the workflow's BUILD_STEPS rule).
 function checkBriefAnchors(ctx, nodes, briefs) {
+  const built = new Set(nodes.map((n) => n.path));
   for (const { page, path, main } of nodes) {
     const brief = [...briefs.values()].find((b) => pathKey(b.path) === path);
-    for (const planned of brief?.internalLinks ?? []) {
+    for (const planned of (brief?.internalLinks ?? []).filter((l) => built.has(pathKey(l.to)))) {
       const to = pathKey(planned.to);
       const found = main.filter((l) => l.to === to);
       if (found.length === 0) ctx.fail("links/brief-anchor", page.url, `The brief plans a link to ${planned.to} with the anchor "${planned.anchor}", but the main content has none.`);
