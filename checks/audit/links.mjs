@@ -7,10 +7,14 @@ const MAX_DEPTH = 3;
 const normalize = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
 const pathKey = (path) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
 
-// Text of a node with a space at every element boundary, so "<span>a</span><span>b</span>" reads "a b".
+// Text of a node as a reader sees it, with a space between two sibling elements, so a responsive
+// "<span>long</span><span>short</span>" label reads "long short", while "Re<b>size</b>" stays "Resize".
+// Text nodes are decoded (&amp; reads "&").
 function spacedText(node) {
-  if (node.nodeType === 3) return node.rawText;
-  return ` ${(node.childNodes ?? []).map(spacedText).join(" ")} `;
+  if (node.nodeType === 3) return node.text;
+  const kids = node.childNodes ?? [];
+  const gap = (k, i) => (i > 0 && k.nodeType === 1 && kids[i - 1].nodeType === 1 ? " " : "");
+  return kids.map((k, i) => gap(k, i) + spacedText(k)).join("");
 }
 
 function linksIn(ctx, page, scope) {

@@ -178,3 +178,11 @@ describe("anchor text", () => {
     expect(only(found, "links/brief-anchor")).toHaveLength(0);
   });
 });
+
+describe("anchor text reads like the page", () => {
+  it("keeps a word split by inline tags whole, and decodes entities", () => {
+    const pages = [...hub(), page("/c/", { main: a("/a/", "Re<b>size</b> &amp; crop") })];
+    const found = only(run(pages, { "/c/": [{ to: "/a/", anchor: "resize & crop" }] }), "links/brief-anchor");
+    expect(found).toHaveLength(0);
+  });
+});
