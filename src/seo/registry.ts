@@ -44,7 +44,7 @@ function ancestorMessage(page: SitePage, problem: AncestorProblem): string {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isRealDate(value: string): boolean {
-  return ISO_DATE.test(value) && new Date(value).toISOString().startsWith(value);
+  return ISO_DATE.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
 }
 
 function publishedProblems(page: SitePage): string[] {

@@ -37,4 +37,28 @@ describe("audit schema props", () => {
     expect(run(graph, true)).toEqual([["tech/schema-sameas", expect.stringContaining("The author A has no sameAs")], ["tech/schema-sameas", expect.stringContaining("The publisher O has no sameAs")]]);
     expect(run([{ ...article, author: { ...author, sameAs: ["https://x.com/a"] } }], true)).toEqual([]);
   });
+
+  it("treats a date-only datePublished as the whole day", () => {
+    expect(run([{ "@type": "WebPage", datePublished: "2026-12-10", dateModified: "2026-12-10T02:00:00+05:30" }])).toEqual([]);
+  });
+
+  it("asks a string author for a Person with a url, and resolves typed references", () => {
+    expect(run([{ "@type": "Article", image: "x", author: "Jane" }])).toEqual([["tech/schema-props", "Article author has no url. Give the author as a Person with a url."]]);
+    const ref = { "@type": "Person", "@id": "https://example.com/#a" };
+    expect(run([{ ...article, author: ref }, { ...author, "@id": "https://example.com/#a" }])).toEqual([]);
+    expect(run([{ ...article, author: [author, { "@type": "Person", name: "B" }] }])).toEqual([["tech/schema-props", "Article author has no url."]]);
+  });
+
+  it("resolves a VideoObject reference and never checks it alone", () => {
+    const full = { "@type": "VideoObject", "@id": "https://example.com/#v", name: "v", thumbnailUrl: "x", uploadDate: "2026-01-01" };
+    expect(run([{ "@type": "WebPage", video: { "@type": "VideoObject", "@id": "https://example.com/#v" } }, full])).toEqual([]);
+  });
+
+  it("reports each sameAs entity once per audit run", () => {
+    const found = [];
+    const ctx = { launch: true, fail: (rule, url, message) => found.push([rule, message]) };
+    const html = `<script type="application/ld+json">${JSON.stringify({ "@graph": [{ ...article, author: { ...author } }] })}</script>`;
+    for (const u of ["/a/", "/b/"]) checkSchemaProps(ctx, { url: u, ...parsePage(html) });
+    expect(found).toHaveLength(1);
+  });
 });

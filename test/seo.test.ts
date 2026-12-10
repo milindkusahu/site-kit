@@ -83,11 +83,12 @@ describe("createSeo", () => {
   });
 
   it("reports a published date that is malformed or after lastUpdated", () => {
-    const seo = createSeo(site, [page("/", { type: "home" }), page("/a/", { published: "5 Jan 2026" }), page("/b/", { published: "2027-01-01" }), page("/c/", { published: "2026-02-31" })]);
+    const seo = createSeo(site, [page("/", { type: "home" }), page("/a/", { published: "5 Jan 2026" }), page("/b/", { published: "2027-01-01" }), page("/c/", { published: "2026-02-31" }), page("/d/", { published: "2026-13-01" })]);
     const problems = seo.problems().join("\n");
     expect(problems).toContain('/a/: published "5 Jan 2026" must be YYYY-MM-DD');
     expect(problems).toContain("/b/: published 2027-01-01 is after lastUpdated 2026-11-22");
     expect(problems).toContain('/c/: published "2026-02-31" must be YYYY-MM-DD');
+    expect(problems).toContain('/d/: published "2026-13-01" must be YYYY-MM-DD');
   });
 
   it("reports a parent loop instead of hanging", () => {
