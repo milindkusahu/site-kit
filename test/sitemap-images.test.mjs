@@ -91,4 +91,42 @@ describe("site-kit sitemap-images", () => {
     writeSitemapImages(dir);
     expect(read()).toContain("<image:loc>https://example.com/i.webp?a=1&amp;b=2</image:loc>");
   });
+
+  it("keeps $ sequences in image URLs literal and stays idempotent", () => {
+    file("index.html", page('<img src="/a$&amp;b$1.webp" alt="D" width="600" height="400">'));
+    file("sitemap.xml", urlset("/"));
+    writeSitemapImages(dir);
+    const once = read();
+    expect(locs(once)).toEqual([`${PROD}/a$&amp;b$1.webp`]);
+    expect(once).toContain("</url>");
+    expect(writeSitemapImages(dir).added).toBe(0);
+    expect(read()).toBe(once);
+  });
+
+  it("skips data-markdown=skip images and the dark half of a theme pair", () => {
+    file("index.html", page([
+      '<img class="dark:hidden" src="/ui-light.webp" alt="Editor" width="600" height="400">',
+      '<img class="hidden dark:block" src="/ui-dark.webp" alt="Editor" width="600" height="400">',
+      '<img data-markdown="skip" src="/s1.webp" alt="S" width="600" height="400">',
+      '<div data-markdown="skip"><img src="/s2.webp" alt="S" width="600" height="400"></div>',
+      '<img src="/keep.webp" alt="Keep" width="600" height="400">',
+    ].join("")));
+    file("sitemap.xml", urlset("/"));
+    writeSitemapImages(dir);
+    expect(locs(read())).toEqual([`${PROD}/ui-light.webp`, `${PROD}/keep.webp`]);
+  });
+
+  it("keeps the dark half when only it is plainly named dark and the light one is the hidden one", () => {
+    file("index.html", page('<img class="shot-light" src="/shot-light.png" alt="Shot" width="600" height="400"><img class="shot-dark" src="/shot-dark.png" alt="Shot" width="600" height="400">', '<style>@media (prefers-color-scheme: light) { .shot-dark { display: none } }</style>'));
+    file("sitemap.xml", urlset("/"));
+    writeSitemapImages(dir);
+    expect(locs(read())).toEqual([`${PROD}/shot-light.png`]);
+  });
+
+  it("treats a hero image in main's own header as content, but not a page-level header", () => {
+    file("index.html", page('<header><img src="/hero.webp" alt="Hero" width="1200" height="600"><h1>T</h1></header>'));
+    file("sitemap.xml", urlset("/"));
+    writeSitemapImages(dir);
+    expect(locs(read())).toEqual([`${PROD}/hero.webp`]);
+  });
 });

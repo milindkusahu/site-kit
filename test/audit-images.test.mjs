@@ -67,6 +67,19 @@ describe("onpage/theme-pair", () => {
     expect(await run(checkThemePairs, page)).toHaveLength(1);
   });
 
+  it("names both fixes in the message", async () => {
+    const page = pair('<img class="dark:hidden" src="/ui-light.webp" alt="The editor" width="600" height="400">', '<img class="hidden dark:block" src="/ui-dark.webp" alt="The editor" width="600" height="400">');
+    const [problem] = await run(checkThemePairs, page);
+    expect(problem.message).toContain('aria-hidden="true"');
+    expect(problem.message).toContain('alt=""');
+  });
+
+  it("passes a pair whose dark twin is aria-hidden with an empty alt, on it or on an ancestor", async () => {
+    const light = '<img class="dark:hidden" src="/ui-light.webp" alt="The editor" width="600" height="400">';
+    expect(await run(checkThemePairs, pair(light, '<img class="hidden dark:block" src="/ui-dark.webp" alt="" aria-hidden="true" width="600" height="400">'))).toEqual([]);
+    expect(await run(checkThemePairs, pair(light, '<div aria-hidden="true"><img class="hidden dark:block" src="/ui-dark.webp" alt="" width="600" height="400"></div>'))).toEqual([]);
+  });
+
   it("passes one picture with a dark source", async () => {
     const page = make(`${PROD}/p/`, '<picture><source media="(prefers-color-scheme: dark)" srcset="/ui-dark.webp"><img src="/ui-light.webp" alt="The editor" width="600" height="400"></picture>');
     expect(await run(checkThemePairs, page)).toEqual([]);
@@ -117,6 +130,11 @@ describe("tech/sitemap-images", () => {
   it("passes when at least one content image is listed, matching by path across origins", async () => {
     sitemap = entry(["/a.webp"]);
     expect(await check(img)).toEqual([]);
+  });
+
+  it("matches an image URL with & written as &amp; in the sitemap", async () => {
+    sitemap = entry(["/_image?href=x&amp;w=800"]);
+    expect(await check('<img src="/_image?href=x&amp;w=800" alt="A" width="600" height="400">')).toEqual([]);
   });
 
   it("passes pages without content images and skips noindex pages", async () => {
