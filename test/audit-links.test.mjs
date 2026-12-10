@@ -107,3 +107,11 @@ describe("links/brief-anchor", () => {
     expect(only(other, "links/brief-anchor")[0].message).toContain("click here");
   });
 });
+
+describe("links/brief-anchor containment", () => {
+  it("accepts a longer link text that contains the planned anchor", () => {
+    const planned = { "/a/": [{ to: "/b/", anchor: "Convert PNG" }] };
+    const pages = [page("/a/", { main: a("/b/", "Convert PNG to WebP, free") }), page("/b/")];
+    expect(only(run(pages, planned), "links/brief-anchor")).toHaveLength(0);
+  });
+});

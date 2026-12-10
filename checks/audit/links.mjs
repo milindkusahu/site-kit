@@ -84,7 +84,7 @@ function checkBriefAnchors(ctx, nodes, briefs) {
       const to = pathKey(planned.to);
       const found = main.filter((l) => l.to === to);
       if (found.length === 0) ctx.fail("links/brief-anchor", page.url, `The brief plans a link to ${planned.to} with the anchor "${planned.anchor}", but the main content has none.`);
-      else if (!found.some((l) => l.anchor === normalize(planned.anchor))) ctx.fail("links/brief-anchor", page.url, `The link to ${planned.to} says "${found[0].anchor}", the brief plans "${planned.anchor}".`);
+      else if (!found.some((l) => l.anchor.includes(normalize(planned.anchor)))) ctx.fail("links/brief-anchor", page.url, `The link to ${planned.to} says "${found[0].anchor}", the brief plans "${planned.anchor}".`);
     }
   }
 }
