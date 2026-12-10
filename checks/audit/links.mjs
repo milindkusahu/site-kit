@@ -86,13 +86,19 @@ function checkDepth(ctx, nodes) {
   }
 }
 
+// The paginated series a path belongs to: "/log/page/3" and "/log" are both "/log".
+const seriesOf = (path) => path.replace(/\/page\/\d+$/, "") || "/";
+
 // Locale alternates use different anchors for the same thing, so anchors are compared within one language only.
+// Pagination ("See older changes" from each page of a series to the next) reuses one anchor by design, so a link
+// between two pages of the same series doesn't count.
 function checkAnchorConflict(ctx, nodes) {
   const known = new Map(nodes.map((n) => [n.path, n.page.url]));
   const groups = new Map();
-  for (const { page, main } of nodes) {
+  for (const { page, path, main } of nodes) {
     const targets = groups.get(langOf(page)) ?? new Map();
-    for (const { anchor, to } of main) if (anchor && known.has(to)) targets.set(anchor, new Set([...(targets.get(anchor) ?? []), to]));
+    const counted = main.filter((l) => l.anchor && known.has(l.to) && seriesOf(l.to) !== seriesOf(path));
+    for (const { anchor, to } of counted) targets.set(anchor, new Set([...(targets.get(anchor) ?? []), to]));
     groups.set(langOf(page), targets);
   }
   for (const targets of groups.values()) reportConflicts(ctx, targets, known);

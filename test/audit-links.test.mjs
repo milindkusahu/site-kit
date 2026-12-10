@@ -186,3 +186,15 @@ describe("anchor text reads like the page", () => {
     expect(found).toHaveLength(0);
   });
 });
+
+describe("links/anchor-conflict and pagination", () => {
+  it("lets one 'older' anchor point to each next page of a paginated series", () => {
+    const pages = [
+      ...hub(),
+      page("/log/", { main: a("/log/page/2/", "See older changes") }),
+      page("/log/page/2/", { main: a("/log/page/3/", "See older changes") + a("/log/", "See newer changes") }),
+      page("/log/page/3/", { main: a("/log/page/2/", "See newer changes") }),
+    ];
+    expect(only(run(pages), "links/anchor-conflict")).toHaveLength(0);
+  });
+});
