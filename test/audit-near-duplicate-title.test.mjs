@@ -16,6 +16,7 @@ describe("near-duplicate titles", () => {
 
   it("keeps conversion direction", () => {
     expect(titleKey("PNG to JPG")).not.toBe(titleKey("JPG to PNG"));
+    expect(titleKey("Convertir PNG a JPG")).not.toBe(titleKey("Convertir JPG a PNG"));
     expect(titleKey("A vs B")).not.toBe(titleKey("B vs A"));
   });
 

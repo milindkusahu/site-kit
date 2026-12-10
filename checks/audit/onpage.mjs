@@ -55,7 +55,7 @@ export function checkDuplicates(ctx, pages, key, rule) {
 const STOP_WORDS = new Set(["a", "an", "the", "and", "or", "of", "for", "in", "on", "with", "your", "is", "how", "online", "free", "to", "vs", "versus", "into"]);
 // "png to jpg" and "jpg to png" are different searches, so word order is dropped except for direction:
 // the words either side of the first to/vs/into are kept as "from>to". Everything else is a sorted set.
-const DIRECTION = new Set(["to", "vs", "versus", "into"]);
+const DIRECTION = new Set(["to", "vs", "versus", "into", "a"]); // "a" is Spanish "a" (png a jpg)
 const BRAND_SEPARATOR = /\s+[|\u00b7\u2013-]\s+(?=[^|\u00b7\u2013-]+$)/;
 
 function titleWords(title) {
@@ -64,7 +64,7 @@ function titleWords(title) {
 
 export function titleKey(title) {
   const words = titleWords(title);
-  const at = words.findIndex((w) => DIRECTION.has(w));
+  const at = words.findIndex((w, i) => i > 0 && DIRECTION.has(w));
   const direction = at > 0 && words[at + 1] ? `${words[at - 1]}>${words[at + 1]}` : "";
   const set = [...new Set(words.filter((w) => !STOP_WORDS.has(w)))].sort();
   return `${set.join(" ")}|${direction}`;
