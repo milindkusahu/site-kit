@@ -9,13 +9,14 @@ import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, check
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
 import { checkLinkGraph } from "./links.mjs";
+import { CONTENT_TYPES } from "./page-types.mjs";
 import { checkSimilarity } from "./similarity.mjs";
 import { releaseTooEarly } from "../plan/macro.mjs";
 import { checkBrandHead, checkShareImages, checkSvgFavicon } from "./brand.mjs";
 import { checkSchemaProps } from "./schema-props.mjs";
 import { checkAgentReadiness, checkFaviconIco, checkHead, checkHreflang, checkIndexNowKey, checkManifest, checkQueryCanonical, checkRobots, checkSoft404, checkStructuredData, loadSitemap } from "./technical.mjs";
 
-export const CONTENT_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub"]);
+export { CONTENT_TYPES };
 const MAX_PAGES = 1000;
 
 function readJson(file) {
