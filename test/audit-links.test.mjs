@@ -7,9 +7,11 @@ const BASE = "https://example.com";
 const mapper = makeMapper(BASE, null);
 const a = (to, text) => `<a href="${to}">${text}</a>`;
 
-function page(path, { main = "", nav = "", noindex = false } = {}) {
+function page(path, { main = "", nav = "", noindex = false, lang = "", type = "" } = {}) {
   const head = noindex ? '<meta name="robots" content="noindex">' : "";
-  const html = `<html><head>${head}</head><body><nav>${nav}</nav><main>${main}</main><footer>${nav}</footer></body></html>`;
+  const attrs = (lang ? ` lang="${lang}"` : "");
+  const typeAttr = type ? ` data-page-type="${type}"` : "";
+  const html = `<html${attrs}><head>${head}</head><body><nav>${nav}</nav><main${typeAttr}>${main}</main><footer>${nav}</footer></body></html>`;
   return { url: BASE + path, ...parsePage(html) };
 }
 
@@ -127,5 +129,52 @@ describe("links/brief-anchor and pages not built yet", () => {
   it("skips a planned link to a page the crawl didn't find (a later release adds it)", () => {
     const planned = { "/a/": [{ to: "/later/", anchor: "a later page" }, { to: "/b/", anchor: "page b" }] };
     expect(only(run(hub(), planned), "links/brief-anchor")).toHaveLength(0);
+  });
+});
+
+describe("links/contextual-inbound page types", () => {
+  const withType = (type) => [page("/", { main: a("/x/", "x") }), page("/x/", { main: "text", type })];
+  const flagged = (type) => only(run(withType(type)), "links/contextual-inbound").some((p) => p.url === `${BASE}/x/`);
+
+  it("exempts trust and utility pages", () => {
+    for (const type of ["legal", "contact", "changelog", "about", "author", "utility"]) expect(flagged(type)).toBe(false);
+  });
+
+  it("still checks content pages, and pages with no or an unknown type", () => {
+    for (const type of ["tool", "howto", "hub", "", "mystery"]) expect([type, flagged(type)]).toEqual([type, true]);
+  });
+});
+
+describe("links/anchor-conflict languages", () => {
+  const two = (langA, langB) => [
+    page("/", { main: a("/en-50/", "50 kb"), lang: langA }),
+    page("/es/", { main: a("/es-50/", "50 kb"), lang: langB }),
+    page("/en-50/"),
+    page("/es-50/"),
+  ];
+
+  it("does not compare anchors across languages", () => {
+    expect(only(run(two("en", "es-ES")), "links/anchor-conflict")).toHaveLength(0);
+  });
+
+  it("still fails within one language, with a full page URL", () => {
+    const found = only(run(two("es", "es-ES")), "links/anchor-conflict");
+    expect(found).toHaveLength(1);
+    expect(found[0].url.startsWith(BASE)).toBe(true);
+  });
+
+  it("groups pages with no lang together", () => {
+    expect(only(run(two("", "")), "links/anchor-conflict")).toHaveLength(1);
+  });
+});
+
+describe("anchor text", () => {
+  it("separates child elements with a space", () => {
+    const pages = [
+      page("/", { main: a("/b/", "<span>add a watermark</span><span>to a photo</span>") }),
+      page("/b/"),
+    ];
+    const found = run(pages, { "/": [{ to: "/b/", anchor: "add a watermark to a photo" }] });
+    expect(only(found, "links/brief-anchor")).toHaveLength(0);
   });
 });
