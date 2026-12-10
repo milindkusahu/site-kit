@@ -1,3 +1,7 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { auditConfig } from "../../bin/config.mjs";
+import { checkKey, liveKeyProblem } from "../../assets/indexnow.mjs";
 import { fetchRaw, follow } from "./fetch.mjs";
 import { isNoindex, jsonLd, meta, parsePage, walkJson } from "./html.mjs";
 
@@ -69,6 +73,29 @@ export async function checkFaviconIco(ctx) {
   const res = await fetchRaw(new URL("/favicon.ico", ctx.base).href);
   const { type } = res;
   if (res.status !== 200 || !/image\//.test(type)) ctx.fail("tech/favicon", "/favicon.ico", `/favicon.ico returned ${res.status} ${type}. Browsers and crawlers request it without a link; \`site-kit assets\` writes public/favicon.ico.`);
+}
+
+/** The IndexNow key: site-kit.config.json `indexnow.key`, else a public/<key>.txt that holds its own name. */
+function findIndexNowKey(root) {
+  const configured = auditConfig(root).indexnow?.key;
+  if (configured) return checkKey(configured);
+  const dir = path.join(root, "public");
+  const names = existsSync(dir) ? readdirSync(dir) : [];
+  const bare = names.map((n) => n.replace(/\.txt$/, "")).find((n) => n !== "robots" && /^[A-Za-z0-9-]{8,128}$/.test(n) && names.includes(`${n}.txt`) && readFileSync(path.join(dir, `${n}.txt`), "utf8").trim() === n);
+  return bare ?? null;
+}
+
+export async function checkIndexNowKey(ctx, root) {
+  let key;
+  try {
+    key = findIndexNowKey(root);
+  } catch (error) {
+    return ctx.fail("tech/indexnow-key", "/", error.message);
+  }
+  if (!key) return ctx.fail("tech/indexnow-key", "/", 'No IndexNow key. Add "indexnow": { "key": "..." } to site-kit.config.json (or a public/<key>.txt holding the key), then run site-kit indexnow key after the build.');
+  const problem = await liveKeyProblem({ origin: ctx.base, key });
+  if (problem) ctx.fail("tech/indexnow-key", `/${key}.txt`, problem);
+  return undefined;
 }
 
 // The root, or a locale home: a page whose x-default alternate is the root ("/es" on a site with "/" in English).

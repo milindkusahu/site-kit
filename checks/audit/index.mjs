@@ -4,13 +4,13 @@ import { brands, checkAiInputs } from "./ai-inputs.mjs";
 import { checkBrief, checkExternalLinks, checkInternalLinkNearTop, checkSemantics } from "./content.mjs";
 import { fetchRaw, follow, isPreviewHost, makeMapper } from "./fetch.mjs";
 import { isNoindex, parsePage } from "./html.mjs";
-import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, checkLinks, checkParagraphs, checkPlaceholders, checkTitleAndDescription } from "./onpage.mjs";
+import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, checkLinks, checkNearDuplicateTitles, checkParagraphs, checkPlaceholders, checkTitleAndDescription } from "./onpage.mjs";
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
 import { checkSimilarity } from "./similarity.mjs";
 import { releaseTooEarly } from "../plan/macro.mjs";
 import { checkBrandHead, checkShareImages, checkSvgFavicon } from "./brand.mjs";
-import { checkAgentReadiness, checkFaviconIco, checkHead, checkHreflang, checkManifest, checkQueryCanonical, checkRobots, checkSoft404, checkStructuredData, loadSitemap } from "./technical.mjs";
+import { checkAgentReadiness, checkFaviconIco, checkHead, checkHreflang, checkIndexNowKey, checkManifest, checkQueryCanonical, checkRobots, checkSoft404, checkStructuredData, loadSitemap } from "./technical.mjs";
 
 export const CONTENT_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub"]);
 const MAX_PAGES = 1000;
@@ -167,6 +167,7 @@ export async function runAudit(base, options = {}) {
   const { pages, inbound } = await crawl(ctx, [new URL("/", base).href, ...ctx.sitemapSet]);
   for (const page of pages) await checkPage(ctx, page, plan);
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "title", "onpage/duplicate-title");
+  checkNearDuplicateTitles(ctx, pages.filter((p) => !isNoindex(p)));
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "description", "onpage/duplicate-description");
   checkSitemapAndOrphans(ctx, pages, inbound);
   await checkHreflang(ctx, pages);
@@ -180,6 +181,7 @@ export async function runAudit(base, options = {}) {
   await checkSecurityHeaders(ctx);
   if (ctx.launch) {
     await checkLaunchFiles(ctx, pages);
+    await checkIndexNowKey(ctx, root);
     await checkAgentReadiness(ctx, { markdown: !isPreviewHost(base) });
   }
   return { problems, pages: pages.length };
