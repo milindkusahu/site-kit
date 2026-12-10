@@ -54,7 +54,7 @@ export function checkDuplicates(ctx, pages, key, rule) {
 
 const STOP_WORDS = new Set(["a", "an", "the", "and", "or", "of", "for", "in", "on", "with", "your", "is", "how", "online", "free", "to", "vs", "versus", "into"]);
 // "png to jpg" and "jpg to png" are different searches, so word order is dropped except for direction:
-// the words either side of the first to/vs/into are kept as "from>to". Everything else is a sorted set.
+// the words either side of a to/vs/into are kept as "from>to". Everything else is a sorted set.
 const DIRECTION = new Set(["to", "vs", "versus", "into", "a"]); // "a" is Spanish "a" (png a jpg)
 const BRAND_SEPARATOR = /\s+[|\u00b7\u2013-]\s+(?=[^|\u00b7\u2013-]+$)/;
 
@@ -62,12 +62,24 @@ function titleWords(title) {
   return title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
 }
 
+// "a" stays an operand so "A vs B" keeps its direction; every other stop word and question word is not.
+const isContent = (w) => Boolean(w) && (w === "a" || !(STOP_WORDS.has(w) || ["como", "cómo"].includes(w)));
+
+/**
+ * The last direction word with a content word on both sides, as "from>to". A leading "how to" or
+ * "cómo" has a question word beside it, so it is skipped: "how to convert png to jpg" reads png>jpg.
+ */
+function directionOf(words) {
+  for (let i = words.length - 2; i > 0; i -= 1) {
+    if (DIRECTION.has(words[i]) && isContent(words[i - 1]) && isContent(words[i + 1])) return `${words[i - 1]}>${words[i + 1]}`;
+  }
+  return "";
+}
+
 export function titleKey(title) {
   const words = titleWords(title);
-  const at = words.findIndex((w, i) => i > 0 && DIRECTION.has(w));
-  const direction = at > 0 && words[at + 1] ? `${words[at - 1]}>${words[at + 1]}` : "";
   const set = [...new Set(words.filter((w) => !STOP_WORDS.has(w)))].sort();
-  return `${set.join(" ")}|${direction}`;
+  return `${set.join(" ")}|${directionOf(words)}`;
 }
 
 /** The trailing " | Brand" segment shared by at least two titles and half of them, or "". */

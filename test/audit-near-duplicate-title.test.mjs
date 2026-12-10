@@ -20,6 +20,13 @@ describe("near-duplicate titles", () => {
     expect(titleKey("A vs B")).not.toBe(titleKey("B vs A"));
   });
 
+  it("keeps direction after a leading how-to", () => {
+    expect(titleKey("How to Convert PNG to JPG")).not.toBe(titleKey("How to Convert JPG to PNG"));
+    expect(titleKey("Cómo convertir PNG a JPG")).not.toBe(titleKey("Cómo convertir JPG a PNG"));
+    expect(run(["How to Convert PNG to JPG | Site", "How to Convert JPG to PNG | Site", "Crop | Site"])).toEqual([]);
+    expect(run(["PNG to JPG Converter | Site", "Converter: PNG to JPG | Site", "Crop | Site"])).toHaveLength(1);
+  });
+
   it("flags two pages with the same words", () => {
     const problems = run(["PNG to JPG Converter | Site", "Converter png to jpg | Site", "Resize Photos | Site"]);
     expect(problems).toHaveLength(1);
