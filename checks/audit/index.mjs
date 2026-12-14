@@ -8,6 +8,7 @@ import { checkImageRules } from "./images.mjs";
 import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, checkLinks, checkNearDuplicateTitles, checkParagraphs, checkPlaceholders, checkTitleAndDescription } from "./onpage.mjs";
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
+import { checkLeanContent } from "./lean.mjs";
 import { checkLinkGraph } from "./links.mjs";
 import { CONTENT_TYPES } from "./page-types.mjs";
 import { checkSimilarity } from "./similarity.mjs";
@@ -179,6 +180,7 @@ export async function runAudit(base, options = {}) {
   await checkHreflang(ctx, pages);
   await checkImageRules(ctx, pages);
   checkSimilarity(ctx, pages);
+  checkLeanContent(ctx, pages, plan.briefs);
   await checkSoft404(ctx);
   await checkRobots(ctx);
   await checkManifest(ctx);

@@ -1,10 +1,13 @@
 import { readdirSync } from "node:fs";
-import { arr, isUrl, median, tokens, words } from "./util.mjs";
+import { arr, isDate, isUrl, median, tokens, words } from "./util.mjs";
 
 export const CONTENT_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub"]);
 const Q_SOURCES = new Set(["paa", "ai-fanout", "competitor", "reddit", "gsc", "autocomplete"]);
 const IMAGE_KINDS = new Set(["screenshot", "annotated-step", "chart", "before-after", "photo", "diagram", "demo-video"]);
 const DATA_KINDS = new Set(["measurement", "table", "statistic", "test"]);
+const LEAN_TYPES = new Set(["tool", "home"]);
+const GUIDE_TYPES = new Set(["howto", "comparison", "explainer"]);
+const GUIDES_PER_TOOL = 2;
 
 function checkBasics(ctx, rel, b, planned) {
   if (!planned) ctx.fail("briefs", rel, `Path ${b.path} isn't a page in docs/silo.json.`);
@@ -21,8 +24,33 @@ function checkDepth(ctx, rel, b) {
   if (comps.length < 3) ctx.fail("briefs", rel, `${comps.length} competitors, at least 3 needed.`);
   for (const c of comps) if (!isUrl(c.url) || typeof c.wordCount !== "number") ctx.fail("briefs", rel, "Each competitor needs url and wordCount.");
   for (const c of comps) if (c.wordCount <= 0) ctx.fail("briefs", rel, `${c.url} has no words (wordCount ${c.wordCount}). Read the page, or use the next result you can read.`);
-  const floor = Math.round(median(comps.map((c) => c.wordCount)) * 0.9);
+  const mid = median(comps.map((c) => c.wordCount));
+  if (LEAN_TYPES.has(b.type)) return checkCeiling(ctx, rel, b, mid);
+  const floor = Math.round(mid * 0.9);
   if (typeof b.minWords !== "number" || b.minWords < floor) ctx.fail("briefs", rel, `minWords ${b.minWords} is below 90% of the median competitor (${floor}).`);
+  return undefined;
+}
+
+// A tool or home page gets a ceiling, not a floor: the visitor came for the tool (lean-content gate, 3.0.0).
+function checkCeiling(ctx, rel, b, mid) {
+  if (typeof b.maxWords !== "number" || b.maxWords <= 0) ctx.fail("briefs", rel, `maxWords: a ${b.type} page needs a word ceiling for the copy around the tool, at or under the median competitor (${mid}). minWords doesn't apply.`);
+  else if (b.maxWords > mid) ctx.fail("briefs", rel, `maxWords ${b.maxWords} is above the median competitor (${mid}).`);
+}
+
+// A guide exists to help someone use one of our tools, and a judge approved it (lean-content gate, 3.0.0).
+function checkGuide(ctx, rel, b, planned) {
+  if (!GUIDE_TYPES.has(b.type)) return;
+  if (!b.servesTool) return ctx.fail("briefs", rel, "servesTool: name the tool page (its path) this guide helps a visitor use. A guide that serves no tool of ours isn't built.");
+  if (!LEAN_TYPES.has(planned.get(b.servesTool)?.type)) ctx.fail("briefs", rel, `servesTool ${b.servesTool} isn't a tool page in docs/silo.json.`);
+  if (!arr(b.internalLinks).some((l) => l.to === b.servesTool)) ctx.fail("briefs", rel, `internalLinks has no link to ${b.servesTool}, the tool this guide serves. Plan it before the second h2.`);
+  if (!isDate(b.approved?.on) || words(b.approved?.by) < 1) ctx.fail("briefs", rel, 'approved: { "on": "YYYY-MM-DD", "by": "<judge and judgement id, or Milind>" }. Every guide is approved before it is built.');
+  return undefined;
+}
+
+function checkGuidesPerTool(ctx, briefs) {
+  const per = new Map();
+  for (const { b } of briefs) if (GUIDE_TYPES.has(b.type) && b.servesTool) per.set(b.servesTool, [...(per.get(b.servesTool) ?? []), b.path]);
+  for (const [tool, paths] of per) if (paths.length > GUIDES_PER_TOOL) ctx.fail("briefs", "docs/briefs", `${paths.length} guides serve ${tool} (${paths.join(", ")}), at most ${GUIDES_PER_TOOL}. Merge the rest into one of them or into the tool page.`);
 }
 
 function checkAssets(ctx, rel, b) {
@@ -74,7 +102,9 @@ export function checkBriefs(ctx, required, silo) {
     checkDepth(ctx, rel, b);
     checkAssets(ctx, rel, b);
     checkShape(ctx, rel, b, siloPaths);
+    checkGuide(ctx, rel, b, planned);
   }
+  checkGuidesPerTool(ctx, briefs);
   const have = new Set(briefs.map((x) => x.b.path));
   if (required) for (const p of planned.values()) if (CONTENT_TYPES.has(p.type) && !have.has(p.path)) ctx.fail("briefs", dir, `No brief for planned page ${p.path}.`);
   for (let i = 0; i < briefs.length; i += 1) {

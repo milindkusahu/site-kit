@@ -183,6 +183,18 @@ End the build with `site-kit sitemap-images`, for example `astro build && site-k
 
 `onpage/near-duplicate-title` fails two indexable pages whose titles have the same words once case, punctuation, stop words, word order and the shared ` | Brand` suffix are ignored. Direction still counts, so "PNG to JPG" and "JPG to PNG" pass (also Spanish "a": "png a jpg"). Exact repeats stay `onpage/duplicate-title`. With `--launch`, `tech/indexnow-key` fails unless the site has an IndexNow key (`indexnow.key` in `site-kit.config.json`, or a bare `public/<key>.txt` holding its own name) and serves `/<key>.txt` with exactly that key. The workflow's deploy hook pings IndexNow with only the URLs whose sitemap `lastmod` changed.
 
+### Lean content (3.0.0+)
+
+A tool site's pages exist to give the visitor a tool. On 2026-12-14 quickvideocutter.com had 2 of 124 URLs indexed: its pages had no `data-page-type`, so every content check had skipped them, no page had an image of its own, and up to 76% of a page's sentences repeated other pages. `bun run audit` now fails:
+
+- `content/page-type`: an indexable page whose `<main>` has no `data-page-type`, or one that isn't a content type (home, tool, howto, comparison, explainer, hub) or a trust type (legal, contact, changelog, about, author, utility). The gate fails closed: before 3.0.0 such a page silently skipped every content check.
+- `content/own-image`: a content page with no image used only on that page, in its language (two for a how-to). Author photos and an illustration shared by several pages don't count; a translation may reuse its own page's screenshot. A `<video>` counts. Hubs are exempt.
+- `content/shared-text`: a content page with 5 or more sentences of 12+ words where over 30% of them also appear on another page in the same language.
+- `content/tool-length`: a tool page with more than 1,000 words of copy outside `[data-tool]`, or a tool or home page over its brief's `maxWords`.
+- `content/serves-tool`: a guide (howto, comparison, explainer) whose brief names `servesTool` and that doesn't link to it before the second h2.
+
+`bun run plan` fails a tool or home brief without `maxWords` at or under the median competitor (`minWords` no longer applies to them, and the audit's `content/depth` skips them), a guide brief without `servesTool` (a tool or home page in the silo, linked in `internalLinks`) or without `approved: { "on": "YYYY-MM-DD", "by": "<judge and judgement id, or Milind>" }`, and more than 2 guides serving one tool.
+
 ### Analytics and verification tags (1.7.0+)
 
 ```astro
@@ -250,6 +262,16 @@ Optional settings go in `site-kit.config.json`: `"markdown": { "dir": "dist", "s
 **Cost.** Static files never count as Worker requests. Page requests that match `run_worker_first` do. Workers Free allows 100,000 Worker requests a day (it resets at midnight UTC). Past that limit, page requests fail with an error instead of falling back to the static file. Workers Paid ($5 a month, 10 million requests included) covers it. Use Workers Paid on any site that could pass about 100,000 page views a day.
 
 `site-kit audit <live-url> --launch` checks that the homepage answers `Accept: text/markdown` with Markdown. Local and preview hosts skip that check, because `astro preview` doesn't run the Worker. The Playwright helper covers it there.
+
+## Upgrading to 3.0.0
+
+3.0.0 adds the lean-content rules above, which fail pages 2.x passed. Move each site in its own session and fix what fails, in this order:
+
+- `data-page-type` on every page's `<main>`. Expect new failures to appear after this: the other content checks only now run.
+- Give each content page its own image: the tool's real result, a screenshot of the step. Never paste a shared picture under a new file name.
+- Pages that repeat each other: write what is true for that page, or merge it into the page it repeats with a 301.
+- Tool pages over the limit: cut copy that doesn't help someone use the tool. On 2026-12-14 fontgeneratorcopy.com's 2,100-word tool pages were indexed but averaged position 40 to 68 with almost no clicks, while the top results for the same queries had 300 to 700 words.
+- Guides: add `servesTool` and `approved` to each brief, and merge guides beyond 2 per tool.
 
 ## Upgrading to 2.0.0
 

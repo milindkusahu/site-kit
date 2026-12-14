@@ -19,7 +19,8 @@ export function checkBrief(ctx, page, brief) {
   for (const { q } of brief.questions ?? []) {
     if (!heads.some((h) => overlap(q, h.text) >= 0.6)) ctx.fail("content/question", page.url, `No h2 or h3 answers the brief's question: "${q}"`);
   }
-  if (page.copy.words < (brief.minWords ?? 0)) ctx.fail("content/depth", page.url, `${page.copy.words} words, the brief's floor is ${brief.minWords} (median competitor depth).`);
+  const lean = page.type === "tool" || page.type === "home";
+  if (!lean && page.copy.words < (brief.minWords ?? 0)) ctx.fail("content/depth", page.url, `${page.copy.words} words, the brief's floor is ${brief.minWords} (median competitor depth).`);
   checkMedia(ctx, page, brief);
   checkEntities(ctx, page, brief);
 }
