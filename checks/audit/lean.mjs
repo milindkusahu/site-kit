@@ -18,10 +18,17 @@ const GUIDE_TYPES = new Set(["howto", "comparison", "explainer"]);
 const langOf = (page) => (page.root.querySelector("html")?.getAttribute("lang") ?? "").toLowerCase().split("-")[0];
 const trimSlash = (p) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 
+// One image, one key: the query is dropped, except an image optimizer's (Next.js /_next/image?url=...), whose url parameter is the image.
+function mediaKey(href) {
+  const u = new URL(href);
+  const inner = u.searchParams.get("url");
+  return inner ? new URL(inner, u.origin).href : `${u.origin}${u.pathname}`;
+}
+
 function ownMedia(page) {
   const videos = page.main.querySelectorAll("video").flatMap((v) => [v.getAttribute("src"), v.getAttribute("poster"), ...v.querySelectorAll("source").map((s) => s.getAttribute("src"))]);
   const resolved = videos.filter(Boolean).map((src) => new URL(src, page.url).href);
-  return [...new Set([...contentImages(page.main, page.url, page.root), ...resolved].map((u) => u.split("?")[0]))];
+  return [...new Set([...contentImages(page.main, page.url, page.root), ...resolved].map(mediaKey))];
 }
 
 function checkPageTypes(ctx, pages) {

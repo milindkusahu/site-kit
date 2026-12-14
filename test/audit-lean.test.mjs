@@ -47,6 +47,12 @@ describe("content/own-image: every content page shows something of its own", () 
     expect(rules(run(pages), "content/own-image")).toEqual([]);
   });
 
+  it("tells Next.js optimized images apart by their url parameter", () => {
+    const next = (file) => `<img src="/_next/image?url=%2Fimages%2F${file}&amp;w=1080&amp;q=75" alt="Result of this page's tool">`;
+    expect(rules(run([page("/a/", { main: next("a.webp") }), page("/b/", { main: next("b.webp") })]), "content/own-image")).toEqual([]);
+    expect(rules(run([page("/a/", { main: next("same.webp") }), page("/b/", { main: next("same.webp") })]), "content/own-image")).toHaveLength(2);
+  });
+
   it("needs two own images on a how-to", () => {
     const one = page("/how/", { type: "howto", main: '<img src="/how-1.webp" alt="First step screen">' });
     expect(rules(run([one]), "content/own-image")).toHaveLength(1);

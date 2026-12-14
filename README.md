@@ -188,7 +188,7 @@ End the build with `site-kit sitemap-images`, for example `astro build && site-k
 A tool site's pages exist to give the visitor a tool. On 2026-12-14 quickvideocutter.com had 2 of 124 URLs indexed: its pages had no `data-page-type`, so every content check had skipped them, no page had an image of its own, and up to 76% of a page's sentences repeated other pages. `bun run audit` now fails:
 
 - `content/page-type`: an indexable page whose `<main>` has no `data-page-type`, or one that isn't a content type (home, tool, howto, comparison, explainer, hub) or a trust type (legal, contact, changelog, about, author, utility). The gate fails closed: before 3.0.0 such a page silently skipped every content check.
-- `content/own-image`: a content page with no image used only on that page, in its language (two for a how-to). Author photos and an illustration shared by several pages don't count; a translation may reuse its own page's screenshot. A `<video>` counts. Hubs are exempt.
+- `content/own-image`: a content page with no image used only on that page, in its language (two for a how-to). Author photos and an illustration shared by several pages don't count; a translation may reuse its own page's screenshot. A `<video>` counts. Hubs are exempt. An optimized Next.js image counts as the file in its `url` parameter (3.0.1).
 - `content/shared-text`: a content page with 5 or more sentences of 12+ words where over 30% of them also appear on another page in the same language.
 - `content/tool-length`: a tool page with more than 1,000 words of copy outside `[data-tool]`, or a tool or home page over its brief's `maxWords`.
 - `content/serves-tool`: a guide (howto, comparison, explainer) whose brief names `servesTool` and that doesn't link to it before the second h2.
