@@ -195,6 +195,8 @@ A tool site's pages exist to give the visitor a tool. On 2026-12-14 quickvideocu
 
 `bun run plan` fails a tool or home brief without `maxWords` at or under the median competitor (`minWords` no longer applies to them, and the audit's `content/depth` skips them), a guide brief without `servesTool` (a tool or home page in the silo, linked in `internalLinks`) or without `approved: { "on": "YYYY-MM-DD", "by": "<judge and judgement id, or Milind>" }`, and more than 2 guides serving one tool.
 
+The consolidated design's homepage needs a `guides-hub` section only when `docs/silo.json` plans a guide (howto, comparison or explainer); a tool site with no guides doesn't draw an empty one (3.0.2).
+
 ### Analytics and verification tags (1.7.0+)
 
 ```astro

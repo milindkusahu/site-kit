@@ -1,7 +1,9 @@
 import { arr, isDate, isUrl, words } from "./util.mjs";
 
 export const MIN_REFERENCES = 8;
-const REQUIRED_SECTIONS = ["hero-tool", "result", "how-it-works", "guides-hub", "faq", "author"];
+const REQUIRED_SECTIONS = ["hero-tool", "result", "how-it-works", "faq", "author"];
+// A guides hub links the homepage to guides, so it is required only once the silo plans one (lean content: no blog by default, 3.0.2).
+const GUIDE_TYPES = new Set(["howto", "comparison", "explainer"]);
 const BAD_AD_PLACEMENTS = new Set(["above-tool", "inside-tool", "next-to-button", "hero"]);
 
 export function checkReferences(ctx, required) {
@@ -69,6 +71,8 @@ function checkCritique(ctx) {
 
 function checkHomepage(ctx, rel, homepage) {
   const sections = arr(homepage?.sections);
+  const hasGuides = arr(ctx.json("docs/silo.json")?.pages).some((p) => GUIDE_TYPES.has(p.type));
+  if (hasGuides && !sections.includes("guides-hub")) ctx.fail("design-consolidated", rel, 'homepage.sections is missing "guides-hub": the silo plans guides, and the homepage links into them.');
   if (sections[0] !== "hero-tool") ctx.fail("design-consolidated", rel, "homepage.sections must start with hero-tool: the tool sits in the hero, above the fold on a phone.");
   for (const s of REQUIRED_SECTIONS) if (!sections.includes(s)) ctx.fail("design-consolidated", rel, `homepage.sections is missing "${s}".`);
   if (homepage?.toolAboveFoldMobile !== true) ctx.fail("design-consolidated", rel, "homepage.toolAboveFoldMobile must be true.");
