@@ -81,6 +81,8 @@ Fluid sizes (1.37.0+): a `font-size`, `font-weight`, `border-radius` or `box-sha
 
 `icon` and `icon16` (1.25.0+, optional): paths to the site's own mark as SVG, such as `"icon": "src/assets/brand/mark.svg"`. `site-kit assets` then draws `favicon.svg`, every PNG icon and the share card's logo from it instead of the name's initial, and pads the maskable icon with `themeColor`. `icon16` is a separate pixel-snapped cut for `icons/favicon-16.png` (new in 1.25.0 for every site); without it the 16 px icon comes from `icon`. The share card is one flat `backgroundColor`, with no gradient.
 
+`iconApp` (3.1.0+ and 2.1.0, optional): path to a full-bleed square SVG for the icons a phone or an installed app shows: `apple-touch-icon.png`, `icon-192.png`, `icon-512.png` and `icon-maskable-512.png` (drawn without padding, so keep the mark inside the middle 80 %). The favicons stay drawn from `icon`. Without it those icons come from `icon` too, and iOS paints a transparent touch icon on black.
+
 Favicons (1.26.0+): `site-kit assets` also writes `public/favicon.ico` (16, 32 and 48 px, the 16 px from `icon16` when given) and `icons/favicon-96.png`. Link both in the page head, next to the 16 and 32 px PNGs, with `<link rel="icon" href="/icons/favicon-96.png" sizes="96x96" type="image/png">`, and add `<meta name="apple-mobile-web-app-title" content="<site name>">`. `favicon.ico` needs no link: browsers and crawlers request it by path. `bun run audit` fails a page without the 96 px link or the app title (`tech/favicon`), and a site whose `/favicon.ico` isn't an image.
 
 Brand images (1.43.0+): the tab icon and the share card are designed, never the kit's placeholders.
