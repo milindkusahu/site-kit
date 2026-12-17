@@ -99,10 +99,10 @@ export function ogSvg(site, withMark = false) {
 }
 
 const SIZES = [
-  { file: "public/icons/icon-192.png", size: 192, padding: 0 },
-  { file: "public/icons/icon-512.png", size: 512, padding: 0 },
-  { file: "public/icons/icon-maskable-512.png", size: 512, padding: 64 },
-  { file: "public/icons/apple-touch-icon.png", size: 180, padding: 0 },
+  { file: "public/icons/icon-192.png", size: 192, padding: 0, app: true },
+  { file: "public/icons/icon-512.png", size: 512, padding: 0, app: true },
+  { file: "public/icons/icon-maskable-512.png", size: 512, padding: 64, app: true },
+  { file: "public/icons/apple-touch-icon.png", size: 180, padding: 0, app: true },
   { file: "public/icons/favicon-96.png", size: 96, padding: 0 },
   { file: "public/icons/favicon-32.png", size: 32, padding: 0 },
   { file: "public/icons/favicon-16.png", size: 16, padding: 0, small: true },
@@ -152,10 +152,17 @@ async function og(site, { mark, ogCard }) {
   return sharp(Buffer.from(ogCard), { density: 72 }).resize(1200, 630).png({ compressionLevel: 9 }).toBuffer();
 }
 
-export async function brandImages(site, { mark = null, mark16 = null, ogCard = null } = {}) {
+// The app icon is a full-bleed square that owns its maskable safe zone, so it is drawn without padding.
+function iconSource({ small, app, padding }, { mark, mark16, iconApp }) {
+  if (app && iconApp) return { svg: iconApp, padding: 0 };
+  return { svg: (small ? mark16 : null) ?? mark, padding };
+}
+
+export async function brandImages(site, { mark = null, mark16 = null, iconApp = null, ogCard = null } = {}) {
   const icons = await Promise.all(
-    SIZES.map(async ({ file, size, padding, small }) => {
-      const svg = (small ? mark16 : null) ?? mark;
+    SIZES.map(async (entry) => {
+      const { file, size } = entry;
+      const { svg, padding } = iconSource(entry, { mark, mark16, iconApp });
       const png = svg ? await markPng(svg, size, padding, site.themeColor) : await sharp(Buffer.from(initialSvg(site, size, padding))).png({ compressionLevel: 9 }).toBuffer();
       return { file, data: png };
     }),

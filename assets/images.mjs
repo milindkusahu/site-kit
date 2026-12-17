@@ -16,7 +16,7 @@ function readMark(rel) {
   return readFileSync(file, "utf8");
 }
 
-const images = await brandImages(SITE, { mark: readMark(config.icon), mark16: readMark(config.icon16), ogCard: readMark(config.ogCard) });
+const images = await brandImages(SITE, { mark: readMark(config.icon), mark16: readMark(config.icon16), iconApp: readMark(config.iconApp), ogCard: readMark(config.ogCard) });
 for (const { file, data } of images) {
   const target = path.join(root, file);
   mkdirSync(path.dirname(target), { recursive: true });

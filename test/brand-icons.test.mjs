@@ -36,6 +36,18 @@ describe("site-kit brand images", { timeout: 20_000 }, () => {
     expect((await pixel(files["public/icons/favicon-32.png"], 16, 16)).rgb).toEqual([255, 0, 0]);
   });
 
+  it("draws the home-screen and manifest icons from the app icon when one is given, and keeps the mark for favicons", async () => {
+    const GREEN = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" fill="#00ff00"/></svg>`;
+    const files = byFile(await brandImages(SITE, { mark: RED, mark16: BLUE, iconApp: GREEN }));
+    for (const [file, size] of [["public/icons/apple-touch-icon.png", 180], ["public/icons/icon-192.png", 192], ["public/icons/icon-512.png", 512]]) {
+      expect(await pixel(files[file], 2, 2)).toEqual({ size: [size, size], rgb: [0, 255, 0] });
+    }
+    expect((await pixel(files["public/icons/icon-maskable-512.png"], 8, 8)).rgb).toEqual([0, 255, 0]);
+    expect((await pixel(files["public/icons/favicon-96.png"], 48, 48)).rgb).toEqual([255, 0, 0]);
+    expect((await pixel(files["public/icons/favicon-32.png"], 16, 16)).rgb).toEqual([255, 0, 0]);
+    expect(files["public/favicon.svg"].toString()).toContain("#ff0000");
+  });
+
   it("falls back to the name's initial without a mark", async () => {
     const files = byFile(await brandImages(SITE));
     expect(files["public/favicon.svg"].toString()).toContain(">E</text>");
