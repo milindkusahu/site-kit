@@ -115,3 +115,13 @@ describe("content/serves-tool: a guide links to its tool near the top", () => {
     expect(rules(run([early], briefs), "content/serves-tool")).toEqual([]);
   });
 });
+
+// 2026-12-13, mergeimagesonline.com: a site whose URLs have no trailing slash never matched its briefs, because
+// site-kit plan requires brief paths to end in / and the audit looked them up exactly.
+describe("briefs match pages with or without a trailing slash", () => {
+  it("applies the brief's maxWords to /a when the brief's path is /a/", () => {
+    const tool = page("/a", { main: `<p>${SENT(2, "cropping")}</p>` });
+    const problems = rules(run([tool], new Map([["/a/", { path: "/a/", maxWords: 5 }]])), "content/tool-length");
+    expect(problems.map((p) => p.message)).toEqual([expect.stringContaining("the limit is 5")]);
+  });
+});

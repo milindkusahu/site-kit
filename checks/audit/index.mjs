@@ -9,6 +9,7 @@ import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, check
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
 import { checkLeanContent } from "./lean.mjs";
+import { byPath } from "./paths.mjs";
 import { checkLinkGraph } from "./links.mjs";
 import { CONTENT_TYPES } from "./page-types.mjs";
 import { checkSimilarity } from "./similarity.mjs";
@@ -89,7 +90,7 @@ function pageType(page) {
 
 async function checkPage(ctx, page, plan) {
   const type = pageType(page);
-  const brief = plan.briefs.get(ctx.mapper.pathOf(page.url));
+  const brief = byPath(plan.briefs, ctx.mapper.pathOf(page.url));
   const canonical = checkHead(ctx, page);
   checkBrandHead(ctx, page);
   checkStructuredData(ctx, page);
@@ -116,8 +117,8 @@ function sameSitePath(ctx, base, href) {
 
 function checkPlanned(ctx, page, plan, brief) {
   if (!plan.silo || !page.isContent) return;
-  const planned = new Set((plan.silo.pages ?? []).map((p) => p.path));
-  const p = ctx.mapper.pathOf(page.url);
+  const planned = new Map((plan.silo.pages ?? []).map((p) => [p.path, p.path]));
+  const p = byPath(planned, ctx.mapper.pathOf(page.url)) ?? ctx.mapper.pathOf(page.url);
   if (!planned.has(p)) ctx.fail("plan/unplanned-page", page.url, "Content page isn't in docs/silo.json. Add it to the silo plan first.");
   const early = releaseTooEarly(plan.silo, p, ctx.today);
   if (early) ctx.fail("plan/release-early", page.url, `${early} Build it when its release is due.`);

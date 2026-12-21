@@ -1,11 +1,11 @@
 import { isNoindex } from "./html.mjs";
 import { TRUST_TYPES } from "./page-types.mjs";
+import { pathKey } from "./paths.mjs";
 
 const MIN_INBOUND = 2;
 const MAX_DEPTH = 3;
 
 const normalize = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
-const pathKey = (path) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
 
 // Text of a node as a reader sees it, with a space between two sibling elements, so a responsive
 // "<span>long</span><span>short</span>" label reads "long short", while "Re<b>size</b>" stays "Resize".

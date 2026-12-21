@@ -29,6 +29,11 @@ export function wordCount(text) {
   return text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 }
 
+/** Words of copy in a page's main content, counted the way content/tool-length counts the site's own pages. */
+export function copyWords(html) {
+  return wordCount(mainText(parsePage(html).main));
+}
+
 export function headings(main) {
   return main.querySelectorAll("h1, h2, h3, h4, h5, h6").map((h) => ({ level: Number(h.tagName.slice(1)), text: h.text.trim(), el: h }));
 }

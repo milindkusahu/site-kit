@@ -14,7 +14,7 @@ The code every Next.js and Astro site of mine shares, kept in one place. Fix a b
 | Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures,layout,gestures,files,touch}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, `playwright/layout` (1.24.0+: `unevenSiblings(page, { tolerance })`, below), `playwright/gestures` (1.35.0+: `swipe(page, from, by)`; 1.45.0+: `pinch` and `androidBack`, below), `playwright/files` (1.45.0+: what a download really holds, below), `playwright/touch` (3.2.0+: `touchTargets(page)`, thumb-sized controls at 360 x 663, below), and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
 | Audit | `@milindkusahu/site-kit/audit` | The crawler behind `site-kit audit` |
 | Markdown Worker | `dist/agent/worker.js`, `site-kit markdown` | Serves a Markdown copy of each page to agents that ask for it (see below) |
-| CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `ci-budget`, `audit`, `cwv`, `ui`, `assets`, `og`, `markdown`, `redirects`, `indexnow`, `headers` |
+| CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `ci-budget`, `audit`, `cwv`, `ui`, `words`, `assets`, `og`, `markdown`, `redirects`, `indexnow`, `headers` |
 
 Run `bunx site-kit` in a project for the full command list.
 

@@ -6,6 +6,7 @@
 import { contentImages } from "../../assets/sitemap-images.mjs";
 import { isNoindex, sentences } from "./html.mjs";
 import { CONTENT_TYPES, TRUST_TYPES } from "./page-types.mjs";
+import { byPath } from "./paths.mjs";
 
 /** Words of copy (outside the [data-tool] UI) a tool page may carry without a brief's maxWords. Competitor tool pages measured in 2026-12 had a median near 690 words and a 75th percentile of 1,045 to 1,267. */
 export const TOOL_MAX_WORDS = 1000;
@@ -88,7 +89,7 @@ export function checkLeanContent(ctx, pages, briefs) {
   checkOwnImages(ctx, indexable);
   checkSharedText(ctx, indexable);
   for (const page of indexable.filter((p) => p.isContent)) {
-    const brief = briefs.get(ctx.mapper.pathOf(page.url));
+    const brief = byPath(briefs, ctx.mapper.pathOf(page.url));
     if (page.type === "tool" || page.type === "home") checkToolLength(ctx, page, brief);
     if (GUIDE_TYPES.has(page.type) && brief?.servesTool) checkServesTool(ctx, page, brief);
   }

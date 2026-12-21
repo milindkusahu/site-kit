@@ -34,7 +34,7 @@ function checkDepth(ctx, rel, b) {
 // A tool or home page gets a ceiling, not a floor: the visitor came for the tool (lean-content gate, 3.0.0).
 function checkCeiling(ctx, rel, b, mid) {
   if (typeof b.maxWords !== "number" || b.maxWords <= 0) ctx.fail("briefs", rel, `maxWords: a ${b.type} page needs a word ceiling for the copy around the tool, at or under the median competitor (${mid}). minWords doesn't apply.`);
-  else if (b.maxWords > mid) ctx.fail("briefs", rel, `maxWords ${b.maxWords} is above the median competitor (${mid}).`);
+  else if (b.maxWords > mid) ctx.fail("briefs", rel, `maxWords ${b.maxWords} is above the median competitor (${mid}). Count each competitor with site-kit words <url>, which renders the page and counts it the way the audit counts yours.`);
 }
 
 // A guide exists to help someone use one of our tools, and a judge approved it (lean-content gate, 3.0.0).

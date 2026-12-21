@@ -169,6 +169,7 @@ const COMMANDS = {
   "ci-budget": { run: ciBudget, help: "GitHub workflows: no browsers or matrix on push, paths-ignore, artifacts only on failure and kept 7 days at most" },
   audit: { run: audit, help: "<base-url> [--launch]  crawl a running build: technical, on-page, content, security headers" },
   cwv: { run: () => asScript("checks/cwv.mjs").then(() => process.exitCode ?? 0), help: "<base-url> [/path ...]  Lighthouse median of 3, mobile and desktop budgets" },
+  words: { run: () => asScript("checks/words.mjs").then(() => process.exitCode ?? 0), help: "<url> [url ...]  render each competitor page and count its copy the way content/tool-length does (for a brief's wordCount)" },
   ui: { run: () => asScript("checks/ui.mjs").then(() => process.exitCode ?? 0), help: "<url> [actions]  screenshot a page at phone and desktop widths" },
   assets: { run: assets, help: "icons, favicon, OG card, public/sw.js and the headers file from site-kit.config.json" },
   og: { run: og, help: "one 1200 x 630 share card per page from the site's designed layout (og.layout in site-kit.config.json) into public/og/<slug>.png" },
