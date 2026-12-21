@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cramped tool</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui; }
+  main { padding: 16px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row button { height: 44px; padding: 0 16px; }
+  input[type=range] { flex: 1; min-width: 0; height: 44px; }
+  .chips { display: flex; gap: 4px; margin-top: 16px; }
+  .chips label { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid #999; border-radius: 16px; }
+  .chips input { position: absolute; opacity: 0; }
+  .field { display: block; width: 120px; margin-top: 16px; }
+  .field svg { width: 16px; height: 16px; }
+  .field span { display: block; }
+  .field input { display: block; width: 100%; height: 44px; box-sizing: border-box; }
+</style>
+<main>
+  <h1>Resize a photo</h1>
+  <div class="row">
+    <button type="button">Rotate photo</button>
+    <input type="range" aria-label="Zoom" min="1" max="4">
+    <button type="button">Reset zoom</button>
+  </div>
+  <div class="chips" role="radiogroup" aria-label="Size">
+    <input type="radio" name="s" id="s1"><label for="s1">20 KB</label>
+    <input type="radio" name="s" id="s2"><label for="s2">50 KB</label>
+  </div>
+  <label class="field"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor"/></svg><span>Width in pixels</span><input type="text"></label>
+</main>
+</html>
