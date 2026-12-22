@@ -35,11 +35,12 @@ export function copyWords(html) {
 }
 
 const FILE_HREF = /\.(apk|apkm|xapk|zip|7z|rar|exe|msi|dmg|pkg|deb|rpm|appimage|xml|json|csv|pdf|iso|img)$/i;
+const FILE_TYPE = /^application\/(?!xhtml)/i;
 const isAbsolute = (href) => /^https?:/i.test(href);
 
 function isFileLink(a, isInternal) {
   const href = a.getAttribute("href") ?? "";
-  if (a.hasAttribute("download") || FILE_HREF.test(href.split(/[?#]/)[0])) return true;
+  if (a.hasAttribute("download") || FILE_TYPE.test(a.getAttribute("type") ?? "") || FILE_HREF.test(href.split(/[?#]/)[0])) return true;
   const label = (a.getAttribute("aria-label") ?? a.text).trim();
   return /^download\b/i.test(label) && isAbsolute(href) && !isInternal(href);
 }

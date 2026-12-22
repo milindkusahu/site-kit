@@ -205,7 +205,7 @@ For a moved page and its translations the audit leaves out the rules that need n
 
 A translation counts as planned through its own hreflang links: the audit takes the page its `x-default` names, when that page was crawled and lists the translation back. An unplanned English page still fails with all its translations. Of the brief rules, a translation gets those that don't read English words: pictures, steps, original data, `content/entity-schema`, `content/external-link` and `content/internal-link`.
 
-`content/tool-length` doesn't count a table of files: one where every body row has a download link (a `download` attribute, a file extension, or a link labelled "Download" to another host). `site-kit words` counts competitor pages the same way.
+`content/tool-length` doesn't count a table of files: one where every body row has a download link (a `download` attribute, a `type` such as `application/vnd.android.package-archive`, a file extension, or a link labelled "Download" to another host). `site-kit words` counts competitor pages the same way.
 
 The consolidated design's homepage needs a `guides-hub` section only when `docs/silo.json` plans a guide (howto, comparison or explainer); a tool site with no guides doesn't draw an empty one (3.0.2).
 

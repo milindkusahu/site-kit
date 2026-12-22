@@ -111,6 +111,12 @@ describe("content/tool-length: a table of files isn't copy", () => {
     expect(count(table((i) => `/files/port-${i}.apk`))).toBe(0);
   });
 
+  it("reads a link's file type, so a translated label counts too", () => {
+    const german = (type) => table((i) => `https://dl.example.net/port/${i}/"${type} data-n="${i}`).replaceAll("Download", "Herunterladen");
+    expect(count(german(' type="application/vnd.android.package-archive"'))).toBe(0);
+    expect(count(german(""))).toBe(1);
+  });
+
   it("counts a table with a row that has no file, and one that links to this site's own pages", () => {
     const broken = table((i) => `https://dl.example.net/port/${i}/`).replace("<tbody>", "<tbody><tr><td>Just words</td></tr>");
     expect(count(broken)).toBe(1);
