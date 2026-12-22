@@ -175,7 +175,7 @@ The audit checks that structured data is complete, not only present. `tech/schem
 
 ### Internal link rules (2.0.0+)
 
-These rules count only links inside a page's `<main>`: nav and footer links don't count. `links/contextual-inbound` needs 2 or more links from other pages' main content to every indexable page except the home and trust pages (`<main data-page-type>` of legal, contact, changelog, about, author or utility: Milind, 2026-12-10). A page with no `data-page-type` is checked, so a site that doesn't set it sees its legal pages fail until it does. `links/brief-anchor` checks that each internal link a page's brief plans (`internalLinks` in `docs/briefs/`) is in its main content with the planned anchor; a planned link to a page the crawl didn't find (a later release) is skipped. `links/anchor-conflict` fails one anchor text that points to two different pages of the same language (`<html lang>`), so a translated page's link to its own locale's twin passes. `links/depth` fails a page more than 3 clicks from the home page; it follows every internal link, nav included, because depth is about crawl reach. `tech/orphan` is unchanged.
+These rules count only links inside a page's `<main>`: nav and footer links don't count. `links/contextual-inbound` needs 2 or more links from other pages' main content to every indexable page except the home and trust pages (`<main data-page-type>` of legal, contact, changelog, about, author or utility: Milind, 2026-12-10). A page with no `data-page-type` is checked, so a site that doesn't set it sees its legal pages fail until it does. `links/brief-anchor` checks that each internal link a page's brief plans (`internalLinks` in `docs/briefs/`) is in its main content with the planned anchor; a planned link to a page the crawl didn't find (a later release) is skipped. `links/anchor-conflict` fails one anchor text that points to two different pages of the same language (`<html lang>`), so a translated page's link to its own locale's twin passes; `zh-CN` and `zh-TW` count as two languages, `es` and `es-ES` as one (3.4.0+). `links/depth` fails a page more than 3 clicks from the home page; it follows every internal link, nav included, because depth is about crawl reach. `tech/orphan` is unchanged.
 
 ### Sitemap images, srcset and theme pairs (2.0.0+)
 
@@ -196,6 +196,16 @@ A tool site's pages exist to give the visitor a tool. On 2026-12-14 quickvideocu
 - `content/serves-tool`: a guide (howto, comparison, explainer) whose brief names `servesTool` and that doesn't link to it before the second h2.
 
 `bun run plan` fails a tool or home brief without `maxWords` at or under the median competitor (`minWords` no longer applies to them, and the audit's `content/depth` skips them), a guide brief without `servesTool` (a tool or home page in the silo, linked in `internalLinks`) or without `approved: { "on": "YYYY-MM-DD", "by": "<judge and judgement id, or Milind>" }`, and more than 2 guides serving one tool.
+
+### Pages moved from a live site (3.4.0+)
+
+A page moved as it is from another system carries `"moved": { "from": "<saved page>", "on": "YYYY-MM-DD" }` in `docs/silo.json`. `from` is the saved live page in this repo, or `file#key` for one page inside an archive (`.json` or `.json.gz`). `site-kit plan` fails it unless the file exists, the file name or key holds the page's slug, and the archive has that key, so a new page can't claim it.
+
+For a moved page and its translations the audit leaves out the rules that need new text or pictures: `content/question`, `content/howto-image`, `content/images`, `content/own-image`, `content/original-data`, `content/entity`, `content/entity-depth`, `content/main-subject`, `content/depth`, `content/stock-phrase` and `content/paragraph-length`. Every other rule still runs.
+
+A translation counts as planned through its own hreflang links: the audit takes the page its `x-default` names, when that page was crawled and lists the translation back. An unplanned English page still fails with all its translations. Of the brief rules, a translation gets those that don't read English words: pictures, steps, original data, `content/entity-schema`, `content/external-link` and `content/internal-link`.
+
+`content/tool-length` doesn't count a table of files: one where every body row has a download link (a `download` attribute, a file extension, or a link labelled "Download" to another host). `site-kit words` counts competitor pages the same way.
 
 The consolidated design's homepage needs a `guides-hub` section only when `docs/silo.json` plans a guide (howto, comparison or explainer); a tool site with no guides doesn't draw an empty one (3.0.2).
 

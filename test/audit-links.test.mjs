@@ -163,6 +163,10 @@ describe("links/anchor-conflict languages", () => {
     expect(found[0].url.startsWith(BASE)).toBe(true);
   });
 
+  it("tells Simplified and Traditional Chinese apart", () => {
+    expect(only(run(two("zh-CN", "zh-TW")), "links/anchor-conflict")).toHaveLength(0);
+  });
+
   it("groups pages with no lang together", () => {
     expect(only(run(two("", "")), "links/anchor-conflict")).toHaveLength(1);
   });

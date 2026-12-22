@@ -1,4 +1,4 @@
-import { isNoindex } from "./html.mjs";
+import { isNoindex, langOf } from "./html.mjs";
 import { TRUST_TYPES } from "./page-types.mjs";
 import { pathKey } from "./paths.mjs";
 
@@ -29,8 +29,6 @@ function linksIn(ctx, page, scope) {
       return { to: pathKey(to.pathname), anchor: normalize(spacedText(a)) };
     });
 }
-
-const langOf = (page) => (page.root.querySelector("html")?.getAttribute("lang") ?? "").split("-")[0].toLowerCase();
 
 // Trust and utility pages (TRUST_TYPES) are exempt. A content, missing or unknown type is still checked.
 function isExempt(page) {

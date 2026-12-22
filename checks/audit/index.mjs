@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { brands, checkAiInputs } from "./ai-inputs.mjs";
-import { checkBrief, checkExternalLinks, checkInternalLinkNearTop, checkSemantics } from "./content.mjs";
+import { checkBrief, checkEntitySchema, checkExternalLinks, checkInternalLinkNearTop, checkMedia, checkSemantics } from "./content.mjs";
 import { fetchRaw, follow, isPreviewHost, makeMapper } from "./fetch.mjs";
 import { isNoindex, parsePage } from "./html.mjs";
 import { checkImageRules } from "./images.mjs";
@@ -9,6 +9,7 @@ import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, check
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headerProblems } from "../../headers/security.mjs";
 import { checkLeanContent } from "./lean.mjs";
+import { markPlanned, withoutMovedSkips } from "./moved.mjs";
 import { byPath } from "./paths.mjs";
 import { checkLinkGraph } from "./links.mjs";
 import { CONTENT_TYPES } from "./page-types.mjs";
@@ -118,11 +119,19 @@ function sameSitePath(ctx, base, href) {
 function checkPlanned(ctx, page, plan, brief) {
   if (!plan.silo || !page.isContent) return;
   const planned = new Map((plan.silo.pages ?? []).map((p) => [p.path, p.path]));
-  const p = byPath(planned, ctx.mapper.pathOf(page.url)) ?? ctx.mapper.pathOf(page.url);
+  const p = byPath(planned, page.plannedPath) ?? page.plannedPath;
   if (!planned.has(p)) ctx.fail("plan/unplanned-page", page.url, "Content page isn't in docs/silo.json. Add it to the silo plan first.");
   const early = releaseTooEarly(plan.silo, p, ctx.today);
   if (early) ctx.fail("plan/release-early", page.url, `${early} Build it when its release is due.`);
-  if (!brief) return ctx.fail("plan/brief-missing", page.url, `No brief in docs/briefs/ for ${p}.`);
+  const planBrief = brief ?? byPath(plan.briefs, page.plannedPath);
+  if (!planBrief) return ctx.fail("plan/brief-missing", page.url, `No brief in docs/briefs/ for ${p}.`);
+  if (page.isTranslation) {
+    checkMedia(ctx, page, planBrief);
+    checkEntitySchema(ctx, page, planBrief);
+    checkExternalLinks(ctx, page, planBrief);
+    if (page.type !== "home") checkInternalLinkNearTop(ctx, page);
+    return undefined;
+  }
   checkBrief(ctx, page, brief);
   const waived = { ...plan.decisions["*"], ...plan.decisions[p] };
   checkSemantics(ctx, page, brief, waived);
@@ -172,6 +181,7 @@ export async function runAudit(base, options = {}) {
   ctx.productionUrl = (local) => (productionOrigin ? new URL(new URL(local).pathname, productionOrigin).href : local);
   ctx.sitemapSet = new Set(sitemap.map((u) => ctx.mapper.toLocal(u)));
   const { pages, inbound } = await crawl(ctx, [new URL("/", base).href, ...ctx.sitemapSet]);
+  markPlanned(ctx, pages, plan.silo);
   for (const page of pages) await checkPage(ctx, page, plan);
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "title", "onpage/duplicate-title");
   checkNearDuplicateTitles(ctx, pages.filter((p) => !isNoindex(p)));
@@ -194,7 +204,7 @@ export async function runAudit(base, options = {}) {
     await checkIndexNowKey(ctx, root);
     await checkAgentReadiness(ctx, { markdown: !isPreviewHost(base) });
   }
-  return { problems, pages: pages.length };
+  return { problems: withoutMovedSkips(problems, pages), pages: pages.length };
 }
 
 export function formatProblems(problems) {

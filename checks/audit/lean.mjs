@@ -4,7 +4,7 @@
 // from other pages, a tool page buried under text, and a guide that doesn't lead to its tool.
 // Evidence: quickvideocutter.com had 2 of 124 URLs indexed on 2026-12-14 with all of these.
 import { contentImages } from "../../assets/sitemap-images.mjs";
-import { isNoindex, sentences } from "./html.mjs";
+import { isNoindex, langOf, sentences, toolCopy, wordCount } from "./html.mjs";
 import { CONTENT_TYPES, TRUST_TYPES } from "./page-types.mjs";
 import { byPath } from "./paths.mjs";
 
@@ -16,7 +16,6 @@ const OWN_IMAGES = { howto: 2 };
 const NO_OWN_IMAGE = new Set(["hub"]);
 const GUIDE_TYPES = new Set(["howto", "comparison", "explainer"]);
 
-const langOf = (page) => (page.root.querySelector("html")?.getAttribute("lang") ?? "").toLowerCase().split("-")[0];
 const trimSlash = (p) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 
 // One image, one key: the query is dropped, except an image optimizer's (Next.js /_next/image?url=...), whose url parameter is the image.
@@ -69,7 +68,9 @@ function checkSharedText(ctx, pages) {
 
 function checkToolLength(ctx, page, brief) {
   const limit = brief?.maxWords ?? (page.type === "tool" ? TOOL_MAX_WORDS : null);
-  if (typeof limit === "number" && page.copy.words > limit) ctx.fail("content/tool-length", page.url, `${page.copy.words} words of copy around the tool, the limit is ${limit}. The visitor came for the tool: cut what doesn't help them use it.`);
+  if (typeof limit !== "number") return;
+  const count = wordCount(toolCopy(page.main, ctx.mapper.isInternal));
+  if (count > limit) ctx.fail("content/tool-length", page.url, `${count} words of copy around the tool, the limit is ${limit}. The visitor came for the tool: cut what doesn't help them use it.`);
 }
 
 function checkServesTool(ctx, page, brief) {

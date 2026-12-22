@@ -1,4 +1,6 @@
-import { arr, words } from "./util.mjs";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { arr, isDate, words } from "./util.mjs";
 
 const DECISIONS = new Set(["page", "merged", "skipped"]);
 export const PAGE_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub", "about", "contact", "author", "legal", "changelog", "utility"]);
@@ -37,11 +39,34 @@ function checkCompetitorCoverage(ctx, silo, competitors, placed) {
   for (const s of arr(silo.schemaPlan?.skipped)) if (words(s.reason) < 6) ctx.fail("silo", rel, `schemaPlan.skipped ${s.type}: reason of 6+ words needed.`);
 }
 
+function savedText(ctx, file) {
+  const bytes = readFileSync(ctx.file(file));
+  return (file.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8");
+}
+
+/** Why a "moved" page's saved copy isn't proven, or null. from is a file, or "file#key" for an archive of pages. */
+export function movedProblem(ctx, page) {
+  const { from, on } = page.moved;
+  if (typeof from !== "string" || !from || !isDate(on)) return "moved needs from (the saved page in this repo) and on (YYYY-MM-DD).";
+  const [file, key] = from.split("#");
+  if (!ctx.exists(file)) return `moved.from: ${file} doesn't exist. Save the live page in the repo first.`;
+  const slug = page.path.split("/").filter(Boolean).at(-1);
+  if (slug && !(key ?? file).includes(slug)) return `moved.from "${from}" doesn't name this page (${slug}).`;
+  if (key && !savedText(ctx, file).includes(JSON.stringify(key))) return `moved.from: "${key}" isn't in ${file}.`;
+  return null;
+}
+
+function checkMoved(ctx, page) {
+  const problem = page.moved ? movedProblem(ctx, page) : null;
+  if (problem) ctx.fail("silo", "docs/silo.json", `Page ${page.path}: ${problem}`);
+}
+
 function checkPages(ctx, silo) {
   const rel = "docs/silo.json";
   const queries = new Map();
   for (const p of arr(silo.pages)) {
     if (!/^\/([a-z0-9-]+\/)*$/.test(p.path ?? "")) ctx.fail("silo", rel, `Page path "${p.path}" must be lowercase, hyphenated and end in /.`);
+    checkMoved(ctx, p);
     if (!PAGE_TYPES.has(p.type)) ctx.fail("silo", rel, `Page ${p.path}: unknown type "${p.type}".`);
     if (!p.primaryQuery) ctx.fail("silo", rel, `Page ${p.path}: no primaryQuery.`);
     const owner = queries.get(p.primaryQuery);

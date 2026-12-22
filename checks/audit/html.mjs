@@ -31,7 +31,41 @@ export function wordCount(text) {
 
 /** Words of copy in a page's main content, counted the way content/tool-length counts the site's own pages. */
 export function copyWords(html) {
-  return wordCount(mainText(parsePage(html).main));
+  return wordCount(toolCopy(parsePage(html).main));
+}
+
+const FILE_HREF = /\.(apk|apkm|xapk|zip|7z|rar|exe|msi|dmg|pkg|deb|rpm|appimage|xml|json|csv|pdf|iso|img)$/i;
+const isAbsolute = (href) => /^https?:/i.test(href);
+
+function isFileLink(a, isInternal) {
+  const href = a.getAttribute("href") ?? "";
+  if (a.hasAttribute("download") || FILE_HREF.test(href.split(/[?#]/)[0])) return true;
+  const label = (a.getAttribute("aria-label") ?? a.text).trim();
+  return /^download\b/i.test(label) && isAbsolute(href) && !isInternal(href);
+}
+
+/** The copy content/tool-length counts: a table of files, where every row has its own download link, is the tool's data, not text around it. */
+export function toolCopy(main, isInternal = () => false) {
+  const clone = main.clone();
+  for (const table of clone.querySelectorAll("table")) {
+    const rows = table.querySelectorAll("tr").filter((tr) => tr.querySelector("td"));
+    if (rows.length > 0 && rows.every((tr) => tr.querySelectorAll("a[href]").some((a) => isFileLink(a, isInternal)))) table.remove();
+  }
+  return mainText(clone);
+}
+
+/**
+ * The written language of a page: es and es-ES are one, zh-CN and zh-TW are two, because readers of one script don't
+ * read the other (gcamapk.io, 2026-12-23: 25 links from Traditional pages were compared with Simplified ones).
+ */
+export function langOf(page) {
+  const tag = page.root.querySelector("html")?.getAttribute("lang") ?? "";
+  try {
+    const { language, script } = new Intl.Locale(tag).maximize();
+    return `${language}-${script ?? ""}`;
+  } catch {
+    return tag.split("-")[0].toLowerCase();
+  }
 }
 
 export function headings(main) {

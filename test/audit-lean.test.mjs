@@ -16,7 +16,7 @@ function page(path, { type = "tool", main = "", lang = "en", head = "" } = {}) {
 
 function run(pages, briefs = new Map()) {
   const problems = [];
-  const ctx = { fail: (rule, url, message) => problems.push({ rule, url, message }), mapper: { pathOf: (u) => new URL(u).pathname } };
+  const ctx = { fail: (rule, url, message) => problems.push({ rule, url, message }), mapper: { pathOf: (u) => new URL(u).pathname, isInternal: (u) => new URL(u, PROD).origin === PROD } };
   checkLeanContent(ctx, pages, briefs);
   return problems;
 }
@@ -98,6 +98,23 @@ describe("content/tool-length: a tool page stays short", () => {
     expect(rules(run([tool, page("/", { type: "home", main: long(1500) })]), "content/tool-length")).toEqual([]);
     const briefs = new Map([["/", { path: "/", type: "home", maxWords: 900 }]]);
     expect(rules(run([page("/", { type: "home", main: long(1500) })], briefs), "content/tool-length")).toHaveLength(1);
+  });
+});
+
+describe("content/tool-length: a table of files isn't copy", () => {
+  const row = (i, href) => `<tr><th scope="row">Port ${i}</th><td>Android 11 and newer phones</td><td><a href="${href}" aria-label="Download port ${i}">Download</a></td></tr>`;
+  const table = (href) => `<table><thead><tr><th>Name</th><th>Link</th></tr></thead><tbody>${Array.from({ length: 200 }, (_, i) => row(i, href(i))).join("")}</tbody></table>`;
+  const count = (main) => rules(run([page("/t/", { main })]), "content/tool-length").length;
+
+  it("leaves out a table whose every row downloads a file", () => {
+    expect(count(table((i) => `https://dl.example.net/port/${i}/`))).toBe(0);
+    expect(count(table((i) => `/files/port-${i}.apk`))).toBe(0);
+  });
+
+  it("counts a table with a row that has no file, and one that links to this site's own pages", () => {
+    const broken = table((i) => `https://dl.example.net/port/${i}/`).replace("<tbody>", "<tbody><tr><td>Just words</td></tr>");
+    expect(count(broken)).toBe(1);
+    expect(count(table((i) => `${PROD}/download/${i}/`))).toBe(1);
   });
 });
 

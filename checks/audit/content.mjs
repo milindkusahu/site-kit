@@ -23,9 +23,10 @@ export function checkBrief(ctx, page, brief) {
   if (!lean && page.copy.words < (brief.minWords ?? 0)) ctx.fail("content/depth", page.url, `${page.copy.words} words, the brief's floor is ${brief.minWords} (median competitor depth).`);
   checkMedia(ctx, page, brief);
   checkEntities(ctx, page, brief);
+  checkEntitySchema(ctx, page, brief);
 }
 
-function checkMedia(ctx, page, brief) {
+export function checkMedia(ctx, page, brief) {
   const media = page.main.querySelectorAll("img, picture, video, svg[role=img], figure");
   const planned = brief.images ?? [];
   if (media.length < planned.length) ctx.fail("content/images", page.url, `${media.length} images or figures, the brief plans ${planned.length}.`);
@@ -102,6 +103,9 @@ function checkEntities(ctx, page, brief) {
     if (!h1.includes(subject)) ctx.fail("content/main-subject", page.url, `Main subject "${brief.mainEntity}" isn't in the h1.`);
     if (!first.includes(subject)) ctx.fail("content/main-subject", page.url, `Main subject "${brief.mainEntity}" isn't in the first paragraph.`);
   }
+}
+
+export function checkEntitySchema(ctx, page, brief) {
   const sameAs = new Set();
   for (const b of jsonLd(page.root)) if (b.ok) walkJson(b.value, (n) => { for (const s of [n.sameAs].flat()) if (typeof s === "string") sameAs.add(s); });
   for (const e of brief.entities ?? []) if (e.sameAs && !sameAs.has(e.sameAs)) ctx.fail("content/entity-schema", page.url, `Entity ${e.name} has sameAs in the brief but not in the page's schema (about or mentions).`);

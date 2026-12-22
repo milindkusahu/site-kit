@@ -1,6 +1,8 @@
 # Audit rules for pages moved from a live site
 
-Settled by Milind on 2026-12-23 for gcamapk_io, a WordPress migration: "this site is different from what we build from scratch, what we have is live site, we need it here, there should not be any question". Not built yet.
+Settled by Milind on 2026-12-23 for gcamapk_io, a WordPress migration: "this site is different from what we build from scratch, what we have is live site, we need it here, there should not be any question".
+
+**Built 2026-12-23** in site-kit 3.4.0, all of it.
 
 ## Problem
 
