@@ -25,3 +25,18 @@ describe("runStep expectText", () => {
     await expect(runStep(page, { expectText: "Maya" })).rejects.toThrow();
   }, 15_000);
 });
+
+describe("runStep click", () => {
+  it("clicks the visible control when a closed menu before it has the same words", async () => {
+    await page.setContent(`<!doctype html><body><nav style="display:none"><a href="#menu">Samsung</a></nav><button onclick="document.title='picked'">Samsung</button></body>`);
+    page.setDefaultTimeout(2_000);
+    await runStep(page, { click: "Samsung" });
+    expect(await page.title()).toBe("picked");
+  }, 15_000);
+
+  it("still fails when the only control is hidden", async () => {
+    await page.setContent(`<!doctype html><body><button style="display:none">Samsung</button></body>`);
+    page.setDefaultTimeout(1_000);
+    await expect(runStep(page, { click: "Samsung" })).rejects.toThrow();
+  }, 15_000);
+});

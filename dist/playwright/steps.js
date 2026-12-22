@@ -6,6 +6,7 @@ export function byName(page, name) {
         .or(page.getByRole("tab", { name, exact: true }))
         .or(page.getByRole("checkbox", { name, exact: true }))
         .or(page.getByText(name, { exact: true }))
+        .filter({ visible: true })
         .first();
 }
 export async function runStep(page, step) {
