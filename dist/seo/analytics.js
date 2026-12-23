@@ -21,8 +21,10 @@ function consentAndStart(options) {
     const consent = { analytics_storage: "denied", ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied", region: NO_COOKIE_REGIONS };
     return `window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag("consent","default",${literal(consent)});${redactedSet(options.redactParams ?? [])}gtag("js",new Date());`;
 }
+// Test runs and preview deploys serve the production build, so without this check they count as visitors.
+const NOT_LIVE = String.raw `/^(localhost|127\.0\.0\.1|\[::1\])$|\.workers\.dev$/`;
 function loadAfterPageLoad(src) {
-    return `(function(){function s(){var e=document.createElement("script");e.async=true;e.src=${literal(src)};document.head.appendChild(e)}if(document.readyState==="complete")s();else addEventListener("load",s,{once:true})})();`;
+    return `(function(){if(${NOT_LIVE}.test(location.hostname))return;function s(){var e=document.createElement("script");e.async=true;e.src=${literal(src)};document.head.appendChild(e)}if(document.readyState==="complete")s();else addEventListener("load",s,{once:true})})();`;
 }
 const PARAM = /^[A-Za-z0-9_.-]{1,40}$/;
 // An inline function for the browser: a URL with the named parameters and the hash removed. A referrer from

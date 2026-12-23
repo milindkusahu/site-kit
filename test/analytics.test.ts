@@ -4,7 +4,7 @@ import { parseTrackingConfig } from "../src/seo/ads.ts";
 import { analyticsSnippet, gaSnippet, gtmSnippet, NO_COOKIE_REGIONS, verificationMeta } from "../src/seo/analytics.ts";
 
 // Runs a snippet the way a browser would, with just enough of window and document.
-function run(snippet: string, readyState = "loading") {
+function run(snippet: string, readyState = "loading", hostname = "example.com") {
   const appended: { async: boolean; src: string }[] = [];
   const listeners: Record<string, () => void> = {};
   const document = {
@@ -12,7 +12,7 @@ function run(snippet: string, readyState = "loading") {
     createElement: () => ({ async: false, src: "" }),
     head: { appendChild: (el: { async: boolean; src: string }) => appended.push(el) },
   };
-  const context: Record<string, unknown> = { document, Date, addEventListener: (type: string, fn: () => void) => (listeners[type] = fn) };
+  const context: Record<string, unknown> = { document, Date, location: { hostname }, addEventListener: (type: string, fn: () => void) => (listeners[type] = fn) };
   context["window"] = context;
   vm.runInNewContext(snippet, context);
   const raw = context["dataLayer"] as unknown[];
@@ -29,6 +29,24 @@ function runAt(snippet: string, href: string, referrer = "") {
   const raw = context["dataLayer"] as unknown[];
   return { raw, dataLayer: raw.map((args) => Array.from(args as ArrayLike<unknown>)) };
 }
+
+describe("test runs and previews", () => {
+  const snippets = [gaSnippet("G-TEST123"), gtmSnippet("GTM-TEST123")];
+
+  it.each(["localhost", "127.0.0.1", "[::1]", "my-site.account.workers.dev"])("never loads Google's script on %s, and keeps the consent default", (host) => {
+    for (const snippet of snippets) {
+      const page = run(snippet, "loading", host);
+      page.fireLoad();
+      expect(page.appended).toEqual([]);
+      expect(run(snippet, "complete", host).appended).toEqual([]);
+      expect(page.dataLayer[0]?.slice(0, 2)).toEqual(["consent", "default"]);
+    }
+  });
+
+  it.each(["example.com", "www.example.com", "localhost.example.com", "workers.dev.example.com"])("loads it on the real domain %s", (host) => {
+    for (const snippet of snippets) expect(run(snippet, "complete", host).appended).toHaveLength(1);
+  });
+});
 
 describe("gaSnippet", () => {
   it("sets consent denied by default for the EEA, UK and Switzerland before config runs", () => {

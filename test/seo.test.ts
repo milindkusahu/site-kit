@@ -5,6 +5,10 @@ import type { SiteConfig, SitePage } from "../src/seo/types.ts";
 import { organizationNode } from "../src/seo/structured-data.ts";
 import { withTrailingSlash } from "../src/seo/url.ts";
 
+// fast-check takes up to a second to build this the first time. Built here, that isn't counted against a test's time limit.
+const WEB_PATH = fc.webPath();
+fc.sample(WEB_PATH, 1);
+
 const site: SiteConfig = {
   name: "Test Site",
   domain: "test.example",
@@ -144,7 +148,7 @@ describe("createSeo", () => {
   });
 
   it("withTrailingSlash is idempotent and strips queries", () => {
-    fc.assert(fc.property(fc.webPath(), (p) => {
+    fc.assert(fc.property(WEB_PATH, (p) => {
       const once = withTrailingSlash(p);
       expect(withTrailingSlash(once)).toBe(once);
       expect(once.includes("?")).toBe(false);
