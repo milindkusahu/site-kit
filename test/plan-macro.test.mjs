@@ -24,7 +24,7 @@ function silo(overrides = {}) {
     pages: [
       { path: "/", type: "home", primaryQuery: "compress png online", parent: null, section: "core", attribute: "file size", release: 1 },
       { path: "/privacy/", type: "legal", primaryQuery: "privacy", parent: null, release: 1 },
-      { path: "/png-history/", type: "explainer", primaryQuery: "png history", parent: "/", section: "outer", attribute: "history", release: 2 },
+      { path: "/png-history/", type: "explainer", primaryQuery: "png history", parent: "/", section: "outer", attribute: "history", release: 2, names: ["PNG history"] },
     ],
     ...overrides,
   };
@@ -80,6 +80,7 @@ describe("site-kit plan: macro layer", () => {
     delete s.pages[2].section;
     delete s.pages[2].release;
     s.pages[1].release = 2;
+    s.pages[1].names = ["Privacy notice"];
     expect(siloProblems(s)).toEqual([
       "Page /privacy/: trust pages ship in release 1.",
       "Page /png-history/: section core or outer is required in version 2.",
@@ -95,18 +96,18 @@ describe("site-kit plan: macro layer", () => {
 
   it("ships core pages before outer pages", () => {
     const s = silo();
-    s.pages.push({ path: "/png-to-webp/", type: "tool", primaryQuery: "png to webp", parent: "/", section: "core", release: 3 });
+    s.pages.push({ path: "/png-to-webp/", type: "tool", primaryQuery: "png to webp", parent: "/", section: "core", release: 3, names: ["PNG to WebP"] });
     expect(siloProblems(s).join()).toMatch(/\/png-to-webp\/ \(core\) is in release 3, after \/png-history\/ \(outer\) in release 2/);
   });
 
   it("lets template variants ship in a later release, after outer pages (they extend a core tool)", () => {
     const s = templated(2);
-    s.pages.find((p) => p.path === "/compress-png-to-20kb/").release = 3;
+    Object.assign(s.pages.find((p) => p.path === "/compress-png-to-20kb/"), { release: 3, names: ["Compress PNG to 20kb"] });
     expect(siloProblems(s)).toEqual([]);
   });
 
   it("caps each later release at 6 content pages in version 2; release 1 has no cap", () => {
-    const outer = (i, release) => ({ path: `/png-fact-${i}/`, type: "explainer", primaryQuery: `png fact ${i}`, parent: "/", section: "outer", attribute: "history", release });
+    const outer = (i, release) => ({ path: `/png-fact-${i}/`, type: "explainer", primaryQuery: `png fact ${i}`, parent: "/", section: "outer", attribute: "history", release, names: [`PNG fact ${i}`] });
     const s = silo();
     for (let i = 0; i < 5; i += 1) s.pages.push(outer(i, 2));
     expect(siloProblems(s)).toEqual([]);

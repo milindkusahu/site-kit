@@ -3,7 +3,7 @@
 // sitemap, and it then checks them like live pages: the audit treats them as indexable once that is proven.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { heldNames, releaseDates } from "../plan/held.mjs";
+import { heldFiles, heldNames, releaseDates } from "../plan/held.mjs";
 import { fetchRaw } from "./fetch.mjs";
 import { jsonLd, walkJson } from "./html.mjs";
 import { pathKey } from "./paths.mjs";
@@ -12,8 +12,16 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Whether text names the address: "/a/" matches "/a", "/a/", "/a/." and "/a?x" but not "/a/b/", "/a-b" or "/a.png". */
 export function mentions(text, heldPath) {
-  const key = escape(pathKey(heldPath));
-  return new RegExp(`(?<![\\w/.-])${key}(?:/(?![\\w-])|(?![\\w/.-]))`).test(text);
+  const spellings = new Set([pathKey(heldPath), pathKey(encodeURI(heldPath)), pathKey(safeDecode(heldPath))]);
+  return [...spellings].some((key) => new RegExp(`(?<![\\w/.%-])${escape(key)}(?:/(?![\\w%-])|(?![\\w/.%-]))`).test(text));
+}
+
+function safeDecode(value) {
+  try {
+    return decodeURI(value);
+  } catch {
+    return value;
+  }
 }
 
 // Absolute links to this site (local and production origin) read as the path, so https://example.com/a/ names /a/.
@@ -40,8 +48,30 @@ async function listingProblems(ctx, held) {
   }
 }
 
+const URL_ATTRS = "[href], [src], [poster], [action], [data-src], [data-href], link[href], meta[content]";
+
+// Where each address in an attribute points once resolved against the page and the site's origins ("held/", "../held/", "//host/held/").
+function resolvedPaths(ctx, page) {
+  const origins = new Set([new URL(ctx.base).origin, new URL(ctx.productionUrl(new URL("/", ctx.base).href)).origin]);
+  const paths = new Set();
+  for (const el of page.root.querySelectorAll(URL_ATTRS)) {
+    for (const value of [el.getAttribute("href"), el.getAttribute("src"), el.getAttribute("poster"), el.getAttribute("action"), el.getAttribute("data-src"), el.getAttribute("data-href"), el.getAttribute("content")]) {
+      if (!value || value.startsWith("#") || /^(mailto|tel|data|javascript):/i.test(value)) continue;
+      try {
+        const url = new URL(value.trim(), page.url);
+        if (origins.has(url.origin)) paths.add(pathKey(safeDecode(url.pathname)));
+      } catch { /* not an address */ }
+    }
+  }
+  return paths;
+}
+
 function mentionProblems(ctx, pages, held) {
   for (const page of pages) {
+    const resolved = resolvedPaths(ctx, page);
+    for (const p of held) {
+      if (resolved.has(pathKey(p)) && !mentions(ownText(ctx, page.html), p)) ctx.fail("plan/held-page-leak", page.url, `The page links to held address ${p} with a relative or protocol-relative address. Render the link as plain text until it is live.`);
+    }
     for (const p of held) {
       if (mentions(ownText(ctx, page.html), p)) ctx.fail("plan/held-page-leak", page.url, `The page links or mentions held address ${p} (link, hreflang, schema or text). Render the link as plain text until it is live.`);
     }
@@ -65,20 +95,66 @@ export function namesIn(text, name) {
   return new RegExp(`(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`, "iu").test(text);
 }
 
-/** Every built text file (scripts, JSON, a search index, the service worker, image sitemaps, _redirects), not only HTML. */
-function builtFileProblems(ctx, dir, held, names) {
-  if (!dir || !existsSync(dir)) return;
+const isHtml = (rel) => /\.html?$/.test(rel);
+
+function allFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return SKIP_DIRS.has(entry.name) ? [] : allFiles(full);
+    return [full];
+  });
+}
+
+const slugOf = (p) => pathKey(p).split("/").filter(Boolean).at(-1) ?? "";
+
+// A file whose name carries a held slug, or that the held page declares (files), is public while the page is 404.
+// It stays when a live page uses it.
+function ownedFileProblems(ctx, dir, owners, pages) {
+  const used = (rel) => pages.some((p) => p.html.includes(`/${rel}`) || p.html.includes(`"${rel}"`));
+  for (const full of allFiles(dir)) {
+    const rel = path.relative(dir, full).split(path.sep).join("/");
+    const hit = owners.find((o) => (o.file ? pathKey(`/${rel}`) === pathKey(o.file) : slugOf(o.path).length >= 4 && !isHtml(rel) && new RegExp(`(?<![a-z0-9])${escape(slugOf(o.path))}(?![a-z0-9])`, "i").test(rel)));
+    if (hit && !used(rel)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} belongs to held page ${hit.path} (its name carries the slug, or the plan lists it) and no live page uses it. Leave it out of the normal build.`);
+  }
+}
+
+/** Every built file: text files for addresses and names (scripts, JSON, search index, service worker, sitemaps, _redirects), and every file by its name. */
+function builtFileProblems(ctx, built, held, release) {
+  const { dir, pages } = built;
+  if (!dir) return ctx.fail("plan/held-dist-missing", "dist", "Held pages exist, but no build folder was given, so no built file was checked. Pass dist to runAudit (or --dist <folder> to site-kit audit).");
+  if (!existsSync(dir)) return ctx.fail("plan/held-dist-missing", dir, `Held pages exist, but the build folder ${dir} isn't there, so no built file was checked. Pass --dist <folder> (the folder the audited build was written to).`);
+  const names = heldNames(release);
   for (const file of textFiles(dir)) {
     const text = readFileSync(file, "utf8");
     const rel = path.relative(dir, file).split(path.sep).join("/");
     for (const p of held) if (mentions(ownText(ctx, text), p)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} holds the address of held page ${p} (script, data, redirect, search index, service worker or sitemap). Leave it out of the normal build.`);
+    if (isHtml(rel)) continue;
     for (const { path: p, name } of names) if (namesIn(text, name)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} names held page ${p} ("${name}"). A count or claim must come from the live list.`);
   }
+  const owners = [...held].map((p) => ({ path: p })).concat(heldFiles(release).map((f) => ({ path: f.path, file: f.file })));
+  ownedFileProblems(ctx, dir, owners, pages);
+}
+
+// Where a held page's name is a leak: a heading, the title, a meta tag, JSON-LD, menus and footers, and a bare list item,
+// card or link (the element's text is little more than the name). Naming a tool inside a sentence before it is live is normal.
+const ALWAYS = "title, meta[content], script[type='application/ld+json'], h1, h2, h3, h4, h5, h6, nav, header, footer, aside";
+const BARE = "li, dd, dt, td, th, a, button, summary, figcaption, option, label";
+const BARE_MAX_WORDS = 4;
+
+function nameLeak(page, name) {
+  const textOf = (el) => el.getAttribute?.("content") ?? el.textContent;
+  if (page.root.querySelectorAll(ALWAYS).some((el) => namesIn(textOf(el), name))) return "a heading, title, meta tag, JSON-LD, menu or footer";
+  const extra = (el) => el.textContent.replace(new RegExp(escape(name.trim()).replace(/\s+/g, "\\s+"), "giu"), " ").split(/\s+/).filter(Boolean).length;
+  const bare = page.root.querySelectorAll(BARE).find((el) => namesIn(el.textContent, name) && extra(el) < BARE_MAX_WORDS);
+  return bare ? "a bare list item, card or link" : null;
 }
 
 function nameProblems(ctx, pages, names) {
   for (const page of pages) {
-    for (const { path: p, name } of names) if (namesIn(page.root.textContent, name)) ctx.fail("plan/held-page-leak", page.url, `The page names held page ${p} ("${name}"). Counts and lists come from the live list.`);
+    for (const { path: p, name } of names) {
+      const where = nameLeak(page, name);
+      if (where) ctx.fail("plan/held-page-leak", page.url, `The page names held page ${p} ("${name}") in ${where}. A sentence may name it; a list, count or menu comes from the live list.`);
+    }
   }
 }
 
@@ -106,7 +182,7 @@ export async function checkHeldLeaks(ctx, pages, held, options = {}) {
   await listingProblems(ctx, [...held]);
   mentionProblems(ctx, pages, [...held]);
   nameProblems(ctx, pages, names);
-  builtFileProblems(ctx, options.dist, [...held], names);
+  builtFileProblems(ctx, { dir: options.dist, pages }, held, options.release);
 }
 
 /** The urls the second build crawls even when nothing links to them. */

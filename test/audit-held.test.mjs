@@ -179,8 +179,8 @@ describe("every built text file, names, and dates", () => {
     expect(leaks).not.toContain("other.js"); // another site's /held-guide/ is not this site's address
   });
 
-  it("finds a held page's name in the text of a live page", async () => {
-    routes = { "/": { body: page("Home", '<a href="/live/">live</a>') }, "/live/": { body: page("Live", "<p>All 12 tools, from the held  guide TOOL to more.</p>") }, "/sitemap.xml": sitemap("/", "/live/") };
+  it("finds a held page's name as a list entry on a live page", async () => {
+    routes = { "/": { body: page("Home", '<a href="/live/">live</a>') }, "/live/": { body: page("Live", "<ul><li>held  guide TOOL</li></ul><p>All 12 tools.</p>") }, "/sitemap.xml": sitemap("/", "/live/") };
     expect(of(await rulesFor({}, release), "plan/held-page-leak").map((p) => p.message).join()).toMatch(/names held page \/held-guide\/ \("Held Guide Tool"\)/);
   });
 

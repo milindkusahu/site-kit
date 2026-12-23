@@ -122,7 +122,7 @@ function sameSitePath(ctx, base, href) {
 // A site with no silo.json plans its pages in docs/releases.json: every address live when it was made is release 1.
 function checkInReleasePlan(ctx, page, release) {
   if (!page.isContent) return;
-  const listed = new Set([...release.pages.flatMap((p) => [p.path, ...(p.translations ?? [])]), ...release.liveAddresses].map(pathKey));
+  const listed = new Set([...(release.pages ?? []).flatMap((p) => [p.path, ...(p.translations ?? [])]), ...(release.liveAddresses ?? [])].map(pathKey));
   const path = ctx.mapper.pathOf(page.url);
   if (!listed.has(pathKey(path)) && !listed.has(pathKey(page.plannedPath))) ctx.fail("plan/unplanned-page", page.url, "Page isn't in docs/releases.json. Add it with the release it ships in (release 1 is only for what is already live).");
 }

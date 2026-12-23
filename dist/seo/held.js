@@ -40,22 +40,37 @@ function withLiveOn(page, liveOn) {
 export function liveCount(pages, matches) {
     return pages.filter((p) => p.indexable && matches(p)).length;
 }
-const pathOf = (href) => href.split(/[?#]/)[0] ?? href;
-/** Whether a site address is in the registry. An address on another site always is. */
-export function isLive(pages, href) {
-    return !href.startsWith("/") || pages.some((p) => keyOf(p.path) === keyOf(pathOf(href)));
+const PLACEHOLDER = "https://registry.invalid";
+// The path an address points to on this site, or null for another site or a non-page link (mailto:, #top).
+function sitePathOf(href, base) {
+    if (href.startsWith("#"))
+        return null;
+    const origin = base.origin ?? PLACEHOLDER;
+    let url;
+    try {
+        url = new URL(href, new URL(base.from ?? "/", origin));
+    }
+    catch {
+        return null;
+    }
+    return url.origin === new URL(origin).origin ? url.pathname : null;
+}
+/** Whether an address is live: it isn't a page of this site, or the registry has it. A held page is the only page that isn't. */
+export function isLive(pages, href, base = {}) {
+    const path = sitePathOf(href, base);
+    return path === null || pages.some((p) => keyOf(p.path) === keyOf(path));
 }
 /**
  * Case 1, a link inside a sentence: plain text while its page is held, so the sentence still reads and no address leaks.
- * Pass the registry the build uses.
+ * Pass the registry the build uses, and the page's own path and the site origin (`base`) when the href may be relative or absolute.
  */
-export function linkIfLive(pages, text, href) {
-    return isLive(pages, href) ? { text, href } : text;
+export function linkIfLive(pages, text, href, base = {}) {
+    return isLive(pages, href, base) ? { text, href } : text;
 }
 /**
  * Case 2, anything that exists only to send the visitor to a page (a sentence, card, button, menu entry, related row):
  * left out whole while the page is held, never shown dead. `hrefOf` names the address each item points to.
  */
-export function onlyLive(pages, items, hrefOf) {
-    return items.filter((item) => isLive(pages, hrefOf(item)));
+export function onlyLive(pages, items, hrefOf, base = {}) {
+    return items.filter((item) => isLive(pages, hrefOf(item), base));
 }

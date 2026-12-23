@@ -6,9 +6,17 @@ import { heldPaths, lockAddresses, releaseDates } from "./held.mjs";
 export const HELD_FILE = "src/lib/seo/held.json";
 export const RELEASES_FILE = "docs/releases.json";
 
+function parseFile(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`${file} isn't valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 function readJson(root, rel) {
   const file = path.join(root, rel);
-  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  return existsSync(file) ? parseFile(file) : null;
 }
 
 // liveFrom: the site's own lists of what was live before (a migrated site's url-lock.json), never edited here.
@@ -19,12 +27,13 @@ function withLive(root, plan) {
 
 /**
  * The site's release plan: docs/silo.json when it exists, else docs/releases.json, else null. `file` (a path) reads that
- * one file instead, as a silo.json when it is named so: the weekly publisher takes the release data from `main` and
+ * one file instead (or the file SITE_KIT_RELEASE_PLAN names), as a silo.json when it is named so: the weekly publisher takes the release data from `main` and
  * everything else from the last deployed commit. liveFrom lists are read from root.
  */
-export function readReleasePlan(root, { file } = {}) {
+export function readReleasePlan(root, { file = process.env["SITE_KIT_RELEASE_PLAN"] } = {}) {
+  // SITE_KIT_RELEASE_PLAN: `site-kit batches` points a build at its simulated plan, so a build that runs `site-kit held` keeps it.
   if (file) {
-    const data = JSON.parse(readFileSync(file, "utf8"));
+    const data = parseFile(file);
     return withLive(root, { source: path.basename(file) === "silo.json" ? "silo" : "releases", ...data });
   }
   const silo = readJson(root, "docs/silo.json");

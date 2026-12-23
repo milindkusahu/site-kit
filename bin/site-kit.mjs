@@ -60,8 +60,11 @@ async function releases() {
   const { RELEASES_FILE, readReleasePlan } = await kitModule("checks/plan/held-files.mjs");
   if (readReleasePlan(process.cwd())) throw new Error("The site already has a release plan (docs/silo.json or docs/releases.json).");
   const urls = await sitemapUrls(origin);
+  // The plan writes every path ending in a slash, whatever the site serves; held pages compare without it.
+  const paths = [...new Set(urls.map((u) => new URL(u).pathname).map((p) => (p.endsWith("/") ? p : `${p}/`)))].sort();
+  if (paths.length === 0) throw new Error(`${origin}/sitemap.xml lists no pages, so there is nothing to call release 1.`);
   const today = new Date().toISOString().slice(0, 10);
-  const plan = { releaseEvery: 7, releases: [{ n: 1, liveOn: today }], pages: [...new Set(urls.map((u) => new URL(u).pathname))].sort().map((p) => ({ path: p, release: 1 })) };
+  const plan = { releaseEvery: 7, releases: [{ n: 1, liveOn: today }], pages: paths.map((p) => ({ path: p, release: 1 })) };
   mkdirSync("docs", { recursive: true });
   writeFileSync(RELEASES_FILE, `${JSON.stringify(plan, null, 2)}\n`);
   process.stdout.write(`Release plan: ${plan.pages.length} live address(es) written to ${RELEASES_FILE} as release 1. Add each new page with its release.\n`);

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -79,5 +80,68 @@ createServer((req, res) => {
     expect(bad[0].problems[0].rule).toBe("batches/build");
     const failedTests = await runBatches(root, { build: "node build.mjs", serve: "node serve.mjs {port}", test: "node -e \"process.exit(1)\"", only: 3 });
     expect(failedTests[0].problems.some((p) => p.rule === "batches/test")).toBe(true);
+  }, 60_000);
+});
+
+describe("A: a build that runs `site-kit held` still gets the simulated state", () => {
+  const bin = path.resolve("bin/site-kit.mjs");
+  const root = mkdtempSync(path.join(os.tmpdir(), "batches-held-"));
+  mkdirSync(path.join(root, "docs"), { recursive: true });
+  writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(plan));
+  writeFileSync(path.join(root, "build.mjs"), `import { appendFileSync, readFileSync } from "node:fs";\nappendFileSync("build.log", JSON.stringify(JSON.parse(readFileSync("${HELD_FILE}", "utf8")).held) + "\\n");\n`);
+  writeFileSync(path.join(root, "serve.mjs"), `import { createServer } from "node:http";\ncreateServer((req, res) => res.writeHead(404).end("no")).listen(Number(process.argv[2]), "127.0.0.1");\n`);
+
+  it("gives each release its own held list, though the build rewrites held.json from the plan", async () => {
+    await runBatches(root, { build: `node ${bin} held && node build.mjs`, serve: "node serve.mjs {port}" });
+    expect(readFileSync(path.join(root, "build.log"), "utf8").trim().split("\n")).toEqual(['["/p3/","/p3b/"]', "[]"]);
+  }, 60_000);
+
+  it("does not change the real plan or the real held.json", async () => {
+    expect(JSON.parse(readFileSync(path.join(root, "docs", "releases.json"), "utf8")).releases).toHaveLength(1);
+    expect(existsSync(path.join(root, HELD_FILE))).toBe(false);
+  });
+});
+
+describe("B: dist is never left holding a simulated batch", () => {
+  const make = () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "batches-dist-"));
+    mkdirSync(path.join(root, "docs"), { recursive: true });
+    mkdirSync(path.join(root, "dist"), { recursive: true });
+    writeFileSync(path.join(root, "dist", "real.html"), "the real build");
+    writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(plan));
+    writeFileSync(path.join(root, "build.mjs"), `import { mkdirSync, writeFileSync } from "node:fs";\nmkdirSync("dist", { recursive: true });\nwriteFileSync("dist/simulated.html", "held pages are in here");\n`);
+    writeFileSync(path.join(root, "serve.mjs"), `import { createServer } from "node:http";\nimport { writeFileSync } from "node:fs";\ncreateServer((req, res) => res.writeHead(404).end("no")).listen(Number(process.argv[2]), "127.0.0.1", () => writeFileSync("serving.flag", "1"));\n`);
+    return root;
+  };
+  const dist = (root) => (existsSync(path.join(root, "dist")) ? readdirSync(path.join(root, "dist")).sort() : null);
+
+  it("puts the real dist back after a run", async () => {
+    const root = make();
+    await runBatches(root, { build: "node build.mjs", serve: "node serve.mjs {port}" });
+    expect(dist(root)).toEqual(["real.html"]);
+  }, 60_000);
+
+  it("puts it back when a build fails, and removes it when there was none", async () => {
+    const root = make();
+    await runBatches(root, { build: "node build.mjs && node -e \"process.exit(2)\"", serve: "node serve.mjs {port}" });
+    expect(dist(root)).toEqual(["real.html"]);
+    const bare = make();
+    rmSync(path.join(bare, "dist"), { recursive: true });
+    await runBatches(bare, { build: "node build.mjs", serve: "node serve.mjs {port}" });
+    expect(dist(bare)).toBeNull();
+  }, 60_000);
+
+  it("puts it back when the run is interrupted (Ctrl+C)", async () => {
+    const root = make();
+    writeFileSync(path.join(root, "site-kit.config.json"), JSON.stringify({ batches: { build: "node build.mjs", serve: "node serve.mjs {port}" } }));
+    const child = spawn(process.execPath, [path.resolve("bin/site-kit.mjs"), "batches"], { cwd: root, stdio: "ignore" });
+    for (let i = 0; i < 200 && !existsSync(path.join(root, "serving.flag")); i += 1) await new Promise((r) => setTimeout(r, 100));
+    expect(existsSync(path.join(root, "serving.flag"))).toBe(true);
+    expect(dist(root)).toEqual(["simulated.html"]); // mid-run, dist holds a simulated batch
+    const exited = new Promise((resolve) => child.on("exit", resolve));
+    child.kill("SIGINT");
+    await exited;
+    expect(dist(root)).toEqual(["real.html"]);
+    expect(existsSync(path.join(root, HELD_FILE))).toBe(false);
   }, 60_000);
 });

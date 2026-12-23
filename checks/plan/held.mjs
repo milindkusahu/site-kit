@@ -43,3 +43,9 @@ export function releaseDates(plan) {
   }
   return Object.fromEntries([...dates].sort(([a], [b]) => a.localeCompare(b)));
 }
+
+/** Files a held page owns ({ path, file }): its plan entry's optional `files` (site paths: share card, images, downloads). */
+export function heldFiles(plan) {
+  const held = heldPaths(plan);
+  return arr(plan?.pages).filter((p) => held.has(p.path)).flatMap((p) => arr(p.files).map((file) => ({ path: p.path, file })));
+}

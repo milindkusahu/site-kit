@@ -53,25 +53,42 @@ export function liveCount(pages: readonly SitePage[], matches: (page: SitePage) 
 
 export type LinkPart = string | { readonly text: string; readonly href: string };
 
-const pathOf = (href: string): string => href.split(/[?#]/)[0] ?? href;
+/** Where an address is read from: the page's own address (default "/") and the site's origin, so "held/", "../held/" and "https://<origin>/held/" resolve like a browser does. */
+export type LinkBase = { readonly from?: string; readonly origin?: string };
 
-/** Whether a site address is in the registry. An address on another site always is. */
-export function isLive(pages: readonly SitePage[], href: string): boolean {
-  return !href.startsWith("/") || pages.some((p) => keyOf(p.path) === keyOf(pathOf(href)));
+const PLACEHOLDER = "https://registry.invalid";
+
+// The path an address points to on this site, or null for another site or a non-page link (mailto:, #top).
+function sitePathOf(href: string, base: LinkBase): string | null {
+  if (href.startsWith("#")) return null;
+  const origin = base.origin ?? PLACEHOLDER;
+  let url: URL;
+  try {
+    url = new URL(href, new URL(base.from ?? "/", origin));
+  } catch {
+    return null;
+  }
+  return url.origin === new URL(origin).origin ? url.pathname : null;
+}
+
+/** Whether an address is live: it isn't a page of this site, or the registry has it. A held page is the only page that isn't. */
+export function isLive(pages: readonly SitePage[], href: string, base: LinkBase = {}): boolean {
+  const path = sitePathOf(href, base);
+  return path === null || pages.some((p) => keyOf(p.path) === keyOf(path));
 }
 
 /**
  * Case 1, a link inside a sentence: plain text while its page is held, so the sentence still reads and no address leaks.
- * Pass the registry the build uses.
+ * Pass the registry the build uses, and the page's own path and the site origin (`base`) when the href may be relative or absolute.
  */
-export function linkIfLive(pages: readonly SitePage[], text: string, href: string): LinkPart {
-  return isLive(pages, href) ? { text, href } : text;
+export function linkIfLive(pages: readonly SitePage[], text: string, href: string, base: LinkBase = {}): LinkPart {
+  return isLive(pages, href, base) ? { text, href } : text;
 }
 
 /**
  * Case 2, anything that exists only to send the visitor to a page (a sentence, card, button, menu entry, related row):
  * left out whole while the page is held, never shown dead. `hrefOf` names the address each item points to.
  */
-export function onlyLive<T>(pages: readonly SitePage[], items: readonly T[], hrefOf: (item: T) => string): readonly T[] {
-  return items.filter((item) => isLive(pages, hrefOf(item)));
+export function onlyLive<T>(pages: readonly SitePage[], items: readonly T[], hrefOf: (item: T) => string, base: LinkBase = {}): readonly T[] {
+  return items.filter((item) => isLive(pages, hrefOf(item), base));
 }

@@ -14,8 +14,8 @@ import { createContext } from "../checks/plan/util.mjs";
 const plan = (extra = {}) => ({
   pages: [
     { path: "/", release: 1 },
-    { path: "/a/", release: 2, translations: ["/es/a/"] },
-    { path: "/b/", release: 3 },
+    { path: "/a/", release: 2, translations: ["/es/a/"], names: ["Alpha"] },
+    { path: "/b/", release: 3, names: ["Beta"] },
   ],
   releases: [{ n: 1, liveOn: "2026-12-22" }],
   ...extra,
@@ -56,7 +56,7 @@ describe("a translation goes live after its original", () => {
     return ctx.problems.map((x) => x.message).join("\n");
   };
   it("passes a later release and fails the same or an earlier one", () => {
-    const orig = { path: "/a/", release: 2 };
+    const orig = { path: "/a/", release: 2, names: ["Alpha"] };
     expect(check([orig, { path: "/es/a/", release: 3, translationOf: "/a/" }])).toBe("");
     expect(check([orig, { path: "/es/a/", release: 2, translationOf: "/a/" }])).toMatch(/later release than its original/);
     expect(check([{ path: "/es/a/", release: 3, translationOf: "/a/" }])).toMatch(/isn't in the plan/);
@@ -96,8 +96,8 @@ function project(files) {
 describe("a page's parent is live before it or in the same batch", () => {
   const withParent = (parentRelease) => [
     { path: "/", release: 1 },
-    { path: "/hub/", release: parentRelease, parent: "/" },
-    { path: "/child/", release: 2, parent: "/hub/" },
+    { path: "/hub/", release: parentRelease, parent: "/", names: ["Hub"] },
+    { path: "/child/", release: 2, parent: "/hub/", names: ["Child"] },
   ];
   const problems = (pages) => {
     const ctx = createContext(os.tmpdir());
@@ -131,7 +131,7 @@ describe("release plan for a site with no silo.json", () => {
     expect(check(plan())).toBe("");
     expect(check(plan({ pages: [{ path: "/x", release: 1 }] }))).toMatch(/must start and end with \//);
     expect(check(plan({ pages: [{ path: "/x/", release: 0 }] }))).toMatch(/release must be a whole number/);
-    const many = Array.from({ length: RELEASE_CAP + 1 }, (_, i) => ({ path: `/m${i}/`, release: 2 }));
+    const many = Array.from({ length: RELEASE_CAP + 1 }, (_, i) => ({ path: `/m${i}/`, release: 2, names: [`M ${i}`] }));
     expect(check(plan({ pages: many }))).toMatch(/Release 2 has 7 pages/);
     expect(check(plan({ releases: [{ n: 1, liveOn: "2026-12-22" }, { n: 2, liveOn: "2026-12-23" }] }))).toMatch(/2026-12-29/);
   });
@@ -180,7 +180,7 @@ describe("a site migrated from another platform", () => {
   const lock = { madeOn: "2026-12-22", languages: langs, keep, redirectedByCloudflare: "rules in README.md", otherClickedPaths: { "/gcam-ports/": 7, "/es/gcam-ports/": 3 } };
   const migrated = (extra = {}) => project({
     "docs/research/url-lock.json": lock,
-    "docs/releases.json": { liveFrom: ["docs/research/url-lock.json"], releases: [{ n: 1, liveOn: "2026-12-30" }], pages: [{ path: "/", release: 1 }], ...extra },
+    "docs/releases.json": { liveFrom: ["docs/research/url-lock.json"], releases: [{ n: 1, liveOn: "2026-12-22" }], pages: [{ path: "/", release: 1 }], ...extra },
   });
 
   it("reads every kept path in every language, and the other live paths", () => {
@@ -199,13 +199,13 @@ describe("a site migrated from another platform", () => {
   });
 
   it("holds one page added after the move, and no cap counts the old addresses", () => {
-    const dir = migrated({ releases: [{ n: 1, liveOn: "2026-12-30" }], pages: [{ path: "/", release: 1 }, { path: "/lmc-9/", release: 2 }] });
+    const dir = migrated({ releases: [{ n: 1, liveOn: "2026-12-22" }], pages: [{ path: "/", release: 1 }, { path: "/lmc-9/", release: 2, names: ["LMC 9"] }] });
     expect([...heldPaths(readReleasePlan(dir))]).toEqual(["/lmc-9/"]);
     expect(runPlanChecks(dir).problems.filter((p) => p.stage === "releases")).toEqual([]);
   });
 
   it("fails a plan that puts a live address in a later release, and never holds it", () => {
-    const dir = migrated({ pages: [{ path: "/", release: 1 }, { path: "/es/page-3/", release: 2 }] });
+    const dir = migrated({ pages: [{ path: "/", release: 1 }, { path: "/es/page-3/", release: 2, names: ["Page 3 es"] }] });
     expect(heldPaths(readReleasePlan(dir)).size).toBe(0);
     expect(runPlanChecks(dir).problems.map((p) => p.message).join()).toMatch(/\/es\/page-3\/ is in release 2, but it was live before/);
   });
@@ -216,5 +216,54 @@ describe("the build with held pages never lands in dist", () => {
   it("passes a held build written to dist-held, and fails one that isn't", () => {
     expect(stages({ "build:held": "SITE_KIT_HELD=include astro build --outDir dist-held", build: "astro build" })).toEqual([]);
     expect(stages({ "build:held": "SITE_KIT_HELD=include astro build" })[0].message).toMatch(/must never land in dist/);
+  });
+});
+
+describe("E: a liveOn in the future", () => {
+  const check = (liveOn, now) => {
+    const ctx = createContext(os.tmpdir());
+    ctx.now = now;
+    checkReleasePlan(ctx, { releases: [{ n: 1, liveOn: "2026-12-01" }, { n: 2, liveOn }], pages: [{ path: "/", release: 1 }, { path: "/a/", release: 2, names: ["Alpha tool"] }] });
+    return ctx.problems.map((p) => p.message).join("\n");
+  };
+  const lateEvening = Date.UTC(2026, 11, 29, 20, 0); // 29 Dec 20:00 UTC is already 30 Dec 01:30 in India
+
+  it("fails a day that isn't today anywhere on Earth yet", () => {
+    expect(check("2026-12-31", lateEvening)).toMatch(/liveOn 2026-12-31 is in the future/);
+    expect(check("2027-03-01", lateEvening)).toMatch(/in the future/);
+  });
+
+  it("passes today and yesterday, whatever the time zone", () => {
+    expect(check("2026-12-30", lateEvening)).toBe(""); // today in India, tomorrow in UTC
+    expect(check("2026-12-29", lateEvening)).toBe("");
+    expect(check("2026-12-08", lateEvening)).toBe("");
+  });
+});
+
+describe("F: routes, menus and related links must read the filtered list", () => {
+  const stages = (files) => runPlanChecks(project({ "src/lib/seo/held.json": `${JSON.stringify({ held: [], liveOn: {} }, null, 2)}\n`, ...files })).problems.filter((p) => p.stage === "held");
+  it("fails a file that reads the unfiltered ALL_PAGES, but not the registry itself", () => {
+    expect(stages({ "src/lib/seo/site-pages.ts": "export const ALL_PAGES = [];\nexport const SITE_PAGES = applyHeld(ALL_PAGES, held, 'live');\n" })).toEqual([]);
+    const bad = stages({ "src/lib/seo/site-pages.ts": "export const ALL_PAGES = [];", "src/lib/nav.ts": "import { ALL_PAGES } from './seo/site-pages';\n" });
+    expect(bad).toHaveLength(1);
+    expect(bad[0].message).toMatch(/src\/lib\/nav\.ts reads ALL_PAGES/);
+  });
+
+  it("checks nothing on a site that hasn't adopted held pages (no held.json)", () => {
+    const dir = project({ "src/lib/nav.ts": "import { ALL_PAGES } from 'x';" });
+    expect(runPlanChecks(dir).problems.filter((p) => p.stage === "held")).toEqual([]);
+  });
+});
+
+describe("a page of a later release needs its names", () => {
+  const check = (pages) => {
+    const ctx = createContext(os.tmpdir());
+    checkReleasePlan(ctx, { releases: [{ n: 1, liveOn: "2026-12-22" }], pages });
+    return ctx.problems.map((p) => p.message).join("\n");
+  };
+  it("fails a page with none, and exempts release 1 and translations", () => {
+    expect(check([{ path: "/", release: 1 }, { path: "/a/", release: 2 }])).toMatch(/Page \/a\/ \(release 2\): names/);
+    expect(check([{ path: "/a/", release: 2, names: [] }])).toMatch(/names/);
+    expect(check([{ path: "/a/", release: 2, names: ["Alpha tool"] }, { path: "/es/a/", release: 3, translationOf: "/a/" }])).toBe("");
   });
 });

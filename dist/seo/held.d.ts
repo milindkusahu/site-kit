@@ -22,15 +22,20 @@ export type LinkPart = string | {
     readonly text: string;
     readonly href: string;
 };
-/** Whether a site address is in the registry. An address on another site always is. */
-export declare function isLive(pages: readonly SitePage[], href: string): boolean;
+/** Where an address is read from: the page's own address (default "/") and the site's origin, so "held/", "../held/" and "https://<origin>/held/" resolve like a browser does. */
+export type LinkBase = {
+    readonly from?: string;
+    readonly origin?: string;
+};
+/** Whether an address is live: it isn't a page of this site, or the registry has it. A held page is the only page that isn't. */
+export declare function isLive(pages: readonly SitePage[], href: string, base?: LinkBase): boolean;
 /**
  * Case 1, a link inside a sentence: plain text while its page is held, so the sentence still reads and no address leaks.
- * Pass the registry the build uses.
+ * Pass the registry the build uses, and the page's own path and the site origin (`base`) when the href may be relative or absolute.
  */
-export declare function linkIfLive(pages: readonly SitePage[], text: string, href: string): LinkPart;
+export declare function linkIfLive(pages: readonly SitePage[], text: string, href: string, base?: LinkBase): LinkPart;
 /**
  * Case 2, anything that exists only to send the visitor to a page (a sentence, card, button, menu entry, related row):
  * left out whole while the page is held, never shown dead. `hrefOf` names the address each item points to.
  */
-export declare function onlyLive<T>(pages: readonly SitePage[], items: readonly T[], hrefOf: (item: T) => string): readonly T[];
+export declare function onlyLive<T>(pages: readonly SitePage[], items: readonly T[], hrefOf: (item: T) => string, base?: LinkBase): readonly T[];

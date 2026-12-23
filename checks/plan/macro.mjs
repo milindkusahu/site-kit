@@ -54,6 +54,19 @@ function checkCoreFirst(ctx, pages) {
 }
 
 // Release 1 is the launch, with no cap. Each later release is a small batch, so the index gate can tell which pages hold it back.
+/** A page of a later release carries `names` (words only its topic uses): the leak check looks for them. A translation entry is exempt. */
+export function checkNames(ctx, pages, file = SILO) {
+  for (const p of pages) {
+    if (!Number.isInteger(p.release) || p.release < 2 || p.translationOf !== undefined) continue;
+    if (arr(p.names).filter((n) => typeof n === "string" && n.trim()).length === 0) ctx.fail("silo", file, `Page ${p.path} (release ${p.release}): names is required, one or more phrases only this page's topic uses ("Morse code translator"), so the leak check can find them before the page is live.`);
+  }
+}
+
+/** The home page is live from the first day: it can't wait for a later release. */
+export function checkHomeFirst(ctx, pages, file = SILO) {
+  for (const p of pages) if (p.path === "/" && Number.isInteger(p.release) && p.release > 1) ctx.fail("silo", file, `The home page / is release 1, not ${p.release}: nothing can be live without it.`);
+}
+
 export function checkReleaseSize(ctx, pages, file = SILO) {
   const counts = new Map();
   for (const p of pages) if (Number.isInteger(p.release) && p.release > 1) counts.set(p.release, (counts.get(p.release) ?? 0) + 1 + arr(p.translations).length);
@@ -86,6 +99,9 @@ export function checkReleases(ctx, silo, file = SILO) {
   for (const r of arr(silo.releases)) if (!Number.isInteger(r.n) || !isDate(r.liveOn)) ctx.fail("silo", file, "Each releases entry needs n (the release number) and liveOn (YYYY-MM-DD). A release that isn't live yet has no entry.");
   const late = releaseOrderProblem(silo);
   if (late) ctx.fail("silo", file, late);
+  // A liveOn is a day that has begun somewhere: the latest time zone (UTC+14) decides, so a date that is today in India never fails.
+  const today = new Date((ctx.now ?? Date.now()) + 14 * 3_600_000).toISOString().slice(0, 10);
+  for (const r of arr(silo.releases)) if (isDate(r.liveOn) && r.liveOn > today) ctx.fail("silo", file, `Release ${r.n}: liveOn ${r.liveOn} is in the future. Set it on the day the release goes live (the publisher does).`);
 }
 
 function checkVariant(ctx, t, v, pages) {
@@ -118,6 +134,8 @@ export function checkMacroSilo(ctx, silo) {
   checkCoreFirst(ctx, pages);
   checkParentOrder(ctx, pages);
   checkTranslationOrder(ctx, pages);
+  checkNames(ctx, pages);
+  checkHomeFirst(ctx, pages);
   if (isV2(silo)) checkReleaseSize(ctx, pages.filter((p) => CONTENT_TYPES.has(p.type)));
   checkReleases(ctx, silo);
   const byPath = new Map(pages.map((p) => [p.path, p]));

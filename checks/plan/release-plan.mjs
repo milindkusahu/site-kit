@@ -1,7 +1,7 @@
 // docs/releases.json: the small release plan of a site with no docs/silo.json. Every address live when the file was
 // made is release 1; each new page names its release. Same shape as the silo's pages and releases.
-import { checkParentOrder, checkReleaseSize, checkReleases, checkTranslationOrder } from "./macro.mjs";
-import { existsSync, readFileSync } from "node:fs";
+import { checkHomeFirst, checkNames, checkParentOrder, checkReleaseSize, checkReleases, checkTranslationOrder } from "./macro.mjs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { arr } from "./util.mjs";
 
@@ -23,6 +23,8 @@ export function checkReleasePlan(ctx, plan) {
   checkReleaseSize(ctx, arr(plan.pages), FILE);
   checkParentOrder(ctx, arr(plan.pages), FILE);
   checkTranslationOrder(ctx, arr(plan.pages), FILE);
+  checkNames(ctx, arr(plan.pages), FILE);
+  checkHomeFirst(ctx, arr(plan.pages), FILE);
 }
 
 /** Runs for a site that has docs/releases.json. docs/silo.json, when it exists, is the release plan instead. */
@@ -51,5 +53,15 @@ export function checkHeldBuild(ctx) {
   const scripts = JSON.parse(readFileSync(file, "utf8")).scripts ?? {};
   for (const [name, command] of Object.entries(scripts)) {
     if (String(command).includes("SITE_KIT_HELD") && !String(command).includes("dist-held")) ctx.fail("held", "package.json", `Script "${name}" builds with held pages but doesn't write to dist-held. That build must never land in dist, which is what gets deployed.`);
+  }
+}
+
+/** The registry has two names: ALL_PAGES (every page, only site-pages.ts reads it) and SITE_PAGES (filtered). A route, menu or related row that reads ALL_PAGES shows held pages. */
+export function checkRegistryUse(ctx) {
+  if (!ctx.exists("src/lib/seo/held.json")) return;
+  const walk = (dir) => (existsSync(path.join(ctx.root, dir)) ? readdirSync(path.join(ctx.root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`])) : []);
+  for (const rel of walk("src")) {
+    if (rel === "src/lib/seo/site-pages.ts" || !/\.(m?[jt]sx?|astro|mdx?)$/.test(rel)) continue;
+    if (/\bALL_PAGES\b/.test(readFileSync(path.join(ctx.root, rel), "utf8"))) ctx.fail("held", rel, `${rel} reads ALL_PAGES, which still has the held pages. Read SITE_PAGES (the filtered list) so a held page gets no route, menu entry or related link.`);
   }
 }
