@@ -10,11 +10,13 @@ import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs
 import { headerProblems } from "../../headers/security.mjs";
 import { checkLeanContent } from "./lean.mjs";
 import { markPlanned, withoutMovedSkips } from "./moved.mjs";
-import { byPath } from "./paths.mjs";
+import { byPath, pathKey } from "./paths.mjs";
 import { checkLinkGraph } from "./links.mjs";
 import { CONTENT_TYPES } from "./page-types.mjs";
 import { checkSimilarity } from "./similarity.mjs";
-import { releaseTooEarly } from "../plan/macro.mjs";
+import { heldPaths } from "../plan/held.mjs";
+import { readReleasePlan } from "../plan/held-files.mjs";
+import { checkHeldLeaks, checkHeldOrphans, heldSeeds, prepareHeldPages } from "./held.mjs";
 import { checkBrandHead, checkShareImages, checkSvgFavicon } from "./brand.mjs";
 import { checkSchemaProps } from "./schema-props.mjs";
 import { checkAgentReadiness, checkFaviconIco, checkHead, checkHreflang, checkIndexNowKey, checkManifest, checkQueryCanonical, checkRobots, checkSoft404, checkStructuredData, loadSitemap } from "./technical.mjs";
@@ -26,7 +28,7 @@ function readJson(file) {
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
-function loadPlan(root) {
+function loadPlan(root, override) {
   const siloFile = path.join(root, "docs", "silo.json");
   const briefsDir = path.join(root, "docs", "briefs");
   const silo = existsSync(siloFile) ? readJson(siloFile) : null;
@@ -39,7 +41,8 @@ function loadPlan(root) {
   }
   const decisionsFile = path.join(root, "docs", "research", "serp-decisions.json");
   const decisions = existsSync(decisionsFile) ? readJson(decisionsFile) : {};
-  return { silo, briefs, decisions };
+  const release = override ?? readReleasePlan(root);
+  return { silo, briefs, decisions, release, held: heldPaths(release) };
 }
 
 function linksOf(page, mapper) {
@@ -116,13 +119,20 @@ function sameSitePath(ctx, base, href) {
   return url.origin === new URL(base).origin ? ctx.mapper.pathOf(url.href) : "";
 }
 
+// A site with no silo.json plans its pages in docs/releases.json: every address live when it was made is release 1.
+function checkInReleasePlan(ctx, page, release) {
+  if (!page.isContent) return;
+  const listed = new Set([...release.pages.flatMap((p) => [p.path, ...(p.translations ?? [])]), ...release.liveAddresses].map(pathKey));
+  const path = ctx.mapper.pathOf(page.url);
+  if (!listed.has(pathKey(path)) && !listed.has(pathKey(page.plannedPath))) ctx.fail("plan/unplanned-page", page.url, "Page isn't in docs/releases.json. Add it with the release it ships in (release 1 is only for what is already live).");
+}
+
 function checkPlanned(ctx, page, plan, brief) {
+  if (plan.release?.source === "releases") checkInReleasePlan(ctx, page, plan.release);
   if (!plan.silo || !page.isContent) return;
   const planned = new Map((plan.silo.pages ?? []).map((p) => [p.path, p.path]));
   const p = byPath(planned, page.plannedPath) ?? page.plannedPath;
   if (!planned.has(p)) ctx.fail("plan/unplanned-page", page.url, "Content page isn't in docs/silo.json. Add it to the silo plan first.");
-  const early = releaseTooEarly(plan.silo, p, ctx.today);
-  if (early) ctx.fail("plan/release-early", page.url, `${early} Build it when its release is due.`);
   const planBrief = brief ?? byPath(plan.briefs, page.plannedPath);
   if (!planBrief) return ctx.fail("plan/brief-missing", page.url, `No brief in docs/briefs/ for ${p}.`);
   if (page.isTranslation) {
@@ -171,7 +181,7 @@ export async function runAudit(base, options = {}) {
   const problems = [];
   const ctx = { base, launch: options.launch === true, fail: (rule, url, message) => problems.push({ rule, url, message }) };
   const root = options.root ?? process.cwd();
-  const plan = loadPlan(root);
+  const plan = loadPlan(root, options.releasePlan);
   const config = auditConfig(root);
   ctx.paragraphLimits = paragraphLimits(config);
   ctx.lengthLimits = lengthLimits(config);
@@ -180,7 +190,14 @@ export async function runAudit(base, options = {}) {
   ctx.mapper = makeMapper(base, productionOrigin);
   ctx.productionUrl = (local) => (productionOrigin ? new URL(new URL(local).pathname, productionOrigin).href : local);
   ctx.sitemapSet = new Set(sitemap.map((u) => ctx.mapper.toLocal(u)));
-  const { pages, inbound } = await crawl(ctx, [new URL("/", base).href, ...ctx.sitemapSet]);
+  const include = options.held === "include";
+  const seeds = include ? heldSeeds(ctx, plan.held) : [];
+  const { pages, inbound } = await crawl(ctx, [new URL("/", base).href, ...ctx.sitemapSet, ...seeds]);
+  if (include) {
+    prepareHeldPages(ctx, pages, plan.held);
+    if (plan.release) checkHeldOrphans(ctx, pages, plan.release, plan.held);
+  }
+  else await checkHeldLeaks(ctx, pages, plan.held, { dist: options.dist, release: plan.release });
   markPlanned(ctx, pages, plan.silo);
   for (const page of pages) await checkPage(ctx, page, plan);
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "title", "onpage/duplicate-title");

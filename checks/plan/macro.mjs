@@ -54,18 +54,38 @@ function checkCoreFirst(ctx, pages) {
 }
 
 // Release 1 is the launch, with no cap. Each later release is a small batch, so the index gate can tell which pages hold it back.
-function checkReleaseSize(ctx, silo, pages) {
-  if (!isV2(silo)) return;
+export function checkReleaseSize(ctx, pages, file = SILO) {
   const counts = new Map();
-  for (const p of pages) if (CONTENT_TYPES.has(p.type) && Number.isInteger(p.release) && p.release > 1) counts.set(p.release, (counts.get(p.release) ?? 0) + 1);
+  for (const p of pages) if (Number.isInteger(p.release) && p.release > 1) counts.set(p.release, (counts.get(p.release) ?? 0) + 1 + arr(p.translations).length);
   for (const [n, count] of [...counts].sort((a, b) => a[0] - b[0])) {
-    if (count > RELEASE_CAP) ctx.fail("silo", SILO, `Release ${n} has ${count} pages. A later release ships up to ${RELEASE_CAP} outer pages or template variants: move the rest to the next release.`);
+    if (count > RELEASE_CAP) ctx.fail("silo", file, `Release ${n} has ${count} pages (a page's translations count too). A later release ships up to ${RELEASE_CAP}: move the rest to the next release.`);
   }
 }
 
-function checkReleases(ctx, silo) {
-  if (silo.releaseEvery !== undefined && (!Number.isInteger(silo.releaseEvery) || silo.releaseEvery < 1)) ctx.fail("silo", SILO, "releaseEvery: whole days between releases (7 if left out).");
-  for (const r of arr(silo.releases)) if (!Number.isInteger(r.n) || !isDate(r.liveOn)) ctx.fail("silo", SILO, "Each releases entry needs n (the release number) and liveOn (YYYY-MM-DD).");
+// A page's parent (hub) is live before it or in the same batch, never in a later one.
+export function checkParentOrder(ctx, pages, file = SILO) {
+  const releaseOf = new Map(pages.filter((p) => Number.isInteger(p.release)).map((p) => [p.path, p.release]));
+  for (const p of pages) {
+    const parent = releaseOf.get(p.parent);
+    if (Number.isInteger(p.release) && parent > p.release) ctx.fail("silo", file, `Page ${p.path} is in release ${p.release}, but its parent ${p.parent} is in release ${parent}. A page's parent is live before it or in the same release.`);
+  }
+}
+
+// A translation entry (translationOf: the page it translates) goes live in a later batch than its original, once that is indexed.
+export function checkTranslationOrder(ctx, pages, file = SILO) {
+  const releaseOf = new Map(pages.filter((p) => Number.isInteger(p.release)).map((p) => [p.path, p.release]));
+  for (const p of pages.filter((x) => x.translationOf !== undefined)) {
+    const original = releaseOf.get(p.translationOf);
+    if (original === undefined) ctx.fail("silo", file, `Page ${p.path}: translationOf ${p.translationOf} isn't in the plan.`);
+    else if (!(p.release > original)) ctx.fail("silo", file, `Page ${p.path} is a translation in release ${p.release}, with its original ${p.translationOf} in release ${original}. A translation goes live in a later release than its original.`);
+  }
+}
+
+export function checkReleases(ctx, silo, file = SILO) {
+  if (silo.releaseEvery !== undefined && (!Number.isInteger(silo.releaseEvery) || silo.releaseEvery < 1)) ctx.fail("silo", file, "releaseEvery: whole days between releases (7 if left out).");
+  for (const r of arr(silo.releases)) if (!Number.isInteger(r.n) || !isDate(r.liveOn)) ctx.fail("silo", file, "Each releases entry needs n (the release number) and liveOn (YYYY-MM-DD). A release that isn't live yet has no entry.");
+  const late = releaseOrderProblem(silo);
+  if (late) ctx.fail("silo", file, late);
 }
 
 function checkVariant(ctx, t, v, pages) {
@@ -96,7 +116,9 @@ export function checkMacroSilo(ctx, silo) {
     checkPageRelease(ctx, silo, page);
   }
   checkCoreFirst(ctx, pages);
-  checkReleaseSize(ctx, silo, pages);
+  checkParentOrder(ctx, pages);
+  checkTranslationOrder(ctx, pages);
+  if (isV2(silo)) checkReleaseSize(ctx, pages.filter((p) => CONTENT_TYPES.has(p.type)));
   checkReleases(ctx, silo);
   const byPath = new Map(pages.map((p) => [p.path, p]));
   for (const t of arr(silo.templates)) checkTemplate(ctx, t, byPath);
@@ -157,16 +179,18 @@ export function checkMacroBriefs(ctx, silo, briefs) {
   for (const variants of byTemplate.values()) checkSiblings(ctx, variants);
 }
 
-// The release gate the audit runs on a built site: a page of release n > 1 may exist only once release n-1
-// has been live for releaseEvery days (7 by default). Returns a message, or null when the page may be built.
-export function releaseTooEarly(silo, path, today = new Date()) {
-  const page = arr(silo?.pages).find((p) => p.path === path);
-  if (!page || !Number.isInteger(page.release) || page.release < 2 || !Array.isArray(silo.releases)) return null;
-  const every = Number.isInteger(silo.releaseEvery) ? silo.releaseEvery : 7;
-  const previous = silo.releases.find((r) => r.n === page.release - 1);
-  if (!previous || !isDate(previous.liveOn)) return `Release ${page.release} page, but release ${page.release - 1} isn't live yet (no liveOn in docs/silo.json releases).`;
-  const due = new Date(`${previous.liveOn}T00:00:00Z`);
-  due.setUTCDate(due.getUTCDate() + every);
-  if (today < due) return `Release ${page.release} page, due ${due.toISOString().slice(0, 10)} (${every} days after release ${page.release - 1} went live on ${previous.liveOn}).`;
+// Releases go live in order, releaseEvery days apart (7 by default). Returns a message for the first liveOn that
+// is too early, or null. A release that is live needs the one before it live too. (This moved here from the audit:
+// the audit now asks heldPaths, and the weekly publisher is what sets liveOn.)
+export function releaseOrderProblem(silo) {
+  const every = Number.isInteger(silo?.releaseEvery) ? silo.releaseEvery : 7;
+  const releases = arr(silo?.releases).filter((r) => Number.isInteger(r.n) && isDate(r.liveOn));
+  for (const r of releases.filter((x) => x.n > 1).sort((a, b) => a.n - b.n)) {
+    const previous = releases.find((x) => x.n === r.n - 1);
+    if (!previous) return `Release ${r.n} is live but release ${r.n - 1} isn't (no liveOn for it).`;
+    const due = new Date(`${previous.liveOn}T00:00:00Z`);
+    due.setUTCDate(due.getUTCDate() + every);
+    if (new Date(`${r.liveOn}T00:00:00Z`) < due) return `Release ${r.n} can't be live before ${due.toISOString().slice(0, 10)} (${every} days after release ${r.n - 1} went live on ${previous.liveOn}).`;
+  }
   return null;
 }

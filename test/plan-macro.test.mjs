@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkMacroBriefs, checkMacroSilo, releaseTooEarly } from "../checks/plan/macro.mjs";
+import { checkMacroBriefs, checkMacroSilo, releaseOrderProblem } from "../checks/plan/macro.mjs";
 import { createContext } from "../checks/plan/util.mjs";
 
 const attrs = (core = 3) => [
@@ -176,18 +176,18 @@ describe("site-kit plan: query templates", () => {
   });
 });
 
-describe("site-kit audit: release gate", () => {
-  const s = { pages: [{ path: "/a/", release: 1 }, { path: "/b/", release: 2 }], releases: [{ n: 1, liveOn: "2026-12-10" }] };
+describe("release order", () => {
+  const s = { pages: [{ path: "/a/", release: 1 }, { path: "/b/", release: 2 }], releases: [{ n: 1, liveOn: "2026-12-10" }, { n: 2, liveOn: "2026-12-17" }] };
 
-  it("lets a release 2 page exist 7 days after release 1 went live", () => {
-    expect(releaseTooEarly(s, "/b/", new Date("2026-12-16T12:00:00Z"))).toMatch(/due 2026-12-17/);
-    expect(releaseTooEarly(s, "/b/", new Date("2026-12-17T00:00:00Z"))).toBeNull();
-    expect(releaseTooEarly({ ...s, releaseEvery: 14 }, "/b/", new Date("2026-12-20T00:00:00Z"))).toMatch(/due 2026-12-24/);
+  it("lets release 2 go live releaseEvery days after release 1", () => {
+    expect(releaseOrderProblem(s)).toBeNull();
+    expect(releaseOrderProblem({ ...s, releases: [s.releases[0], { n: 2, liveOn: "2026-12-16" }] })).toMatch(/before 2026-12-17/);
+    expect(releaseOrderProblem({ ...s, releaseEvery: 14 })).toMatch(/before 2026-12-24/);
   });
 
-  it("fails a release 2 page before release 1 is live, and skips sites without releases", () => {
-    expect(releaseTooEarly({ ...s, releases: [] }, "/b/")).toMatch(/isn't live yet/);
-    expect(releaseTooEarly({ pages: s.pages }, "/b/")).toBeNull();
-    expect(releaseTooEarly(s, "/a/")).toBeNull();
+  it("fails a live release 2 without release 1, and skips sites without releases", () => {
+    expect(releaseOrderProblem({ ...s, releases: [s.releases[1]] })).toMatch(/release 1 isn't/);
+    expect(releaseOrderProblem({ pages: s.pages })).toBeNull();
+    expect(releaseOrderProblem({ ...s, releases: [] })).toBeNull();
   });
 });

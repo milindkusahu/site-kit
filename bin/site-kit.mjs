@@ -15,14 +15,16 @@ function asScript(rel) {
   return kitModule(rel);
 }
 
+const flagValue = (name) => rest[rest.indexOf(name) + 1] && rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined;
+
 async function audit() {
   const { formatProblems, runAudit } = await kitModule("checks/audit/index.mjs");
-  const base = rest.find((a) => !a.startsWith("--"));
+  const base = rest.find((a) => !a.startsWith("--") && a !== flagValue("--dist"));
   if (!base) {
-    process.stderr.write("Usage: site-kit audit <base-url> [--launch]\n  --launch  also fail on placeholders, missing ads.txt and agent readiness (Content Signals, Link header; markdown on the live site)\n");
+    process.stderr.write("Usage: site-kit audit <base-url> [--launch] [--held]\n  --launch  also fail on placeholders, missing ads.txt and agent readiness (Content Signals, Link header; markdown on the live site)\n  --dist <folder>  the build output whose files are read for held pages (default dist, or dist-held with --held: the second build never goes in dist, so it can't be deployed by mistake)\n  --held    audit the second build (SITE_KIT_HELD=include), which must contain every held page as noindex\n");
     return 1;
   }
-  const { problems, pages } = await runAudit(base, { launch: rest.includes("--launch") });
+  const { problems, pages } = await runAudit(base, { launch: rest.includes("--launch"), held: rest.includes("--held") ? "include" : undefined, dist: flagValue("--dist") ?? (rest.includes("--held") ? "dist-held" : "dist") });
   mkdirSync("test-results", { recursive: true });
   writeFileSync("test-results/audit.json", JSON.stringify({ base, pages, problems }, null, 2));
   if (problems.length > 0) {
@@ -43,6 +45,38 @@ async function plan() {
   }
   process.stdout.write(`Plan check: ${ticked.length} kickoff stage(s) ticked, all files complete.\n`);
   return 0;
+}
+
+async function held() {
+  const { writeHeldFile } = await kitModule("checks/plan/held-files.mjs");
+  const list = writeHeldFile(process.cwd());
+  process.stdout.write(`Held pages: ${list.length} written to src/lib/seo/held.json${list.length ? `: ${list.join(", ")}` : ""}.\n`);
+  return 0;
+}
+
+async function releases() {
+  const [sub, origin] = rest;
+  if (sub !== "init" || !origin?.startsWith("http")) throw new Error("Usage: site-kit releases init https://<domain>  (writes docs/releases.json: every address in the live sitemap is release 1)");
+  const { RELEASES_FILE, readReleasePlan } = await kitModule("checks/plan/held-files.mjs");
+  if (readReleasePlan(process.cwd())) throw new Error("The site already has a release plan (docs/silo.json or docs/releases.json).");
+  const urls = await sitemapUrls(origin);
+  const today = new Date().toISOString().slice(0, 10);
+  const plan = { releaseEvery: 7, releases: [{ n: 1, liveOn: today }], pages: [...new Set(urls.map((u) => new URL(u).pathname))].sort().map((p) => ({ path: p, release: 1 })) };
+  mkdirSync("docs", { recursive: true });
+  writeFileSync(RELEASES_FILE, `${JSON.stringify(plan, null, 2)}\n`);
+  process.stdout.write(`Release plan: ${plan.pages.length} live address(es) written to ${RELEASES_FILE} as release 1. Add each new page with its release.\n`);
+  return 0;
+}
+
+async function batches() {
+  const { runBatches } = await kitModule("checks/batches.mjs");
+  const config = loadConfig().batches ?? {};
+  const only = flagValue("--only");
+  if (!config.build || !config.serve) throw new Error('Set "batches": { "build": "bun run build", "serve": "bun run preview -- --port {port}", "test": "bun run test" } in site-kit.config.json.');
+  const results = await runBatches(process.cwd(), { ...config, only: only ? Number(only) : undefined });
+  for (const r of results) process.stdout.write(`Release ${r.n} (${r.held} held when it is next to go): ${r.problems.length === 0 ? "build, audit and tests pass." : `${r.problems.length} problem(s)\n${r.problems.map((p) => `  ${p.rule} ${p.url}  ${p.message}`).join("\n")}`}\n`);
+  if (results.length === 0) process.stdout.write("No later release is waiting.\n");
+  return results.some((r) => r.problems.length > 0) ? 1 : 0;
 }
 
 async function secrets() {
@@ -168,6 +202,9 @@ const COMMANDS = {
   secrets: { run: secrets, help: "scan tracked files for keys, tokens and private keys" },
   "ci-budget": { run: ciBudget, help: "GitHub workflows: no browsers or matrix on push, paths-ignore, artifacts only on failure and kept 7 days at most" },
   audit: { run: audit, help: "<base-url> [--launch]  crawl a running build: technical, on-page, content, security headers" },
+  held: { run: held, help: "write src/lib/seo/held.json: the paths whose release has no liveOn yet (from docs/silo.json or docs/releases.json). Run before every build" },
+  releases: { run: releases, help: "init https://<domain>  make docs/releases.json for a site with no silo.json: every live address is release 1" },
+  batches: { run: batches, help: "[--only N]  for each later release, build the site as it will be that day, then audit it and run the unit tests (batches in site-kit.config.json)" },
   cwv: { run: () => asScript("checks/cwv.mjs").then(() => process.exitCode ?? 0), help: "<base-url> [/path ...]  Lighthouse median of 3, mobile and desktop budgets" },
   words: { run: () => asScript("checks/words.mjs").then(() => process.exitCode ?? 0), help: "<url> [url ...]  render each competitor page and count its copy the way content/tool-length does (for a brief's wordCount)" },
   ui: { run: () => asScript("checks/ui.mjs").then(() => process.exitCode ?? 0), help: "<url> [actions]  screenshot a page at phone and desktop widths" },

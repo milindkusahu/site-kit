@@ -1,6 +1,8 @@
 import { checkBriefs } from "./briefs.mjs";
 import { checkConsolidated, checkDesignDecisions, checkReferences } from "./design.mjs";
+import { heldFileProblem, readReleasePlan } from "./held-files.mjs";
 import { checkMacroBriefs, checkMacroSilo } from "./macro.mjs";
+import { checkHeldBuild, checkLiveAddresses, checkReleaseFile } from "./release-plan.mjs";
 import { checkAiAnswers, checkCompetitors, checkInventory } from "./research.mjs";
 import { checkSilo } from "./silo.mjs";
 import { checkStrayResearch } from "./stray.mjs";
@@ -19,6 +21,12 @@ export function runPlanChecks(root) {
   checkStrayResearch(ctx, inventory);
   const silo = checkSilo(ctx, on("silo plan"), inventory, competitors);
   checkMacroSilo(ctx, silo);
+  checkReleaseFile(ctx);
+  checkHeldBuild(ctx);
+  const release = readReleasePlan(root);
+  if (release) checkLiveAddresses(ctx, release, release.source === "silo" ? "docs/silo.json" : "docs/releases.json");
+  const stale = heldFileProblem(root);
+  if (stale) ctx.fail("held", "src/lib/seo/held.json", stale);
   checkReferences(ctx, on("design references"));
   checkDesignDecisions(ctx, on("design directions"));
   checkConsolidated(ctx, on("design consolidated"));
