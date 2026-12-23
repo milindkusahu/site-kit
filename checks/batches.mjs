@@ -146,14 +146,14 @@ function cwdOf(pid, platform) {
   return out?.split("\n").find((l) => l.startsWith("n"))?.slice(1) ?? null;
 }
 
-/** Whether a pid from a dead run's lock is that run's own: its folder or command line lies in the copy, and it started no earlier than the run. */
+/** Whether a pid from a dead run's lock is that run's own: its folder lies in the copy, or its program does, and it started no earlier than the run. */
 function provedOwn(pid, copy, lock, platform) {
   if (platform === "win32") return { ok: false, why: "Windows: a process isn't stopped from an old lock" };
   const cwd = cwdOf(pid, platform);
   const command = readOut("ps", ["-o", "command=", "-p", String(pid)]);
   const startText = readOut("ps", ["-o", "lstart=", "-p", String(pid)]);
   if (cwd === null && command === null) return { ok: false, why: "it can't be read (gone, or not permitted)" };
-  const inside = (value) => typeof value === "string" && (value === copy || value.startsWith(`${copy}${path.sep}`) || value.includes(copy));
+  const inside = (value) => typeof value === "string" && (value === copy || value.startsWith(`${copy}${path.sep}`));
   if (!inside(cwd) && !inside(command?.trim())) return { ok: false, why: "its folder and command aren't in the dead run's copy" };
   const startedAt = startText ? new Date(startText.trim()).getTime() : Number.NaN;
   if (!(startedAt >= Number(lock.startedAt) - 1500)) return { ok: false, why: "it started before the dead run, or its start can't be read" };

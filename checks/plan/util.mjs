@@ -8,7 +8,7 @@ export const RELEASES_FILE = "docs/releases.json";
 // a comment or a string that only mentions held.json is not adoption, and a wrapper outside src/ is.
 const CODE = /\.(m?[jt]sx?|cjs|cts|astro)$/;
 const SKIP = new Set(["node_modules", ".git", "dist", "dist-held", "target", "coverage", "test-results", ".next", ".astro", ".wrangler", "docs", "research", "public"]);
-const USES = [/\bimport\s[^;]*?from\s*["'][^"']*(?:held\.json|seo\/held)["']/, /\bimport\s*\(\s*["'][^"']*(?:held\.json|seo\/held)["']/, /\brequire\s*\(\s*["'][^"']*held\.json["']/, /\bapplyHeld\s*\(/];
+const USES = [/\b(?:import|export)\s[^;]*?from\s*["'][^"']*(?:held\.json|seo\/held)["']/, /\bimport\s*\(\s*["'][^"']*(?:held\.json|seo\/held)["']/, /\brequire\s*\(\s*["'][^"']*held\.json["']/, /\bapplyHeld\s*\(/];
 
 const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
 

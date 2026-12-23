@@ -90,6 +90,23 @@ describe("1: a dead run's lock stops only a process that is proved to be its own
     expect(existsSync(dir)).toBe(true);
   });
 
+  it("leaves a process whose folder only starts with the copy's name, and one that only names a file in the copy", async () => {
+    const dir = copy();
+    const twin = `${dir}-twin`;
+    mkdirSync(twin);
+    madeDirs.push(twin);
+    const beside = sleepIn(twin);
+    const reader = spawn("tail", ["-f", path.join(realpathSync(dir), MARK_FILE)], { cwd: os.tmpdir(), detached: true, stdio: "ignore" });
+    started.push(reader);
+    await new Promise((r) => setTimeout(r, 400));
+    const out = quiet();
+    cleanDeadRun(lockFor(dir, { servers: [beside.pid, reader.pid] }), out);
+    await new Promise((r) => setTimeout(r, 300));
+    expect([alive(beside.pid), alive(reader.pid)]).toEqual([true, true]);
+    expect(out.lines.join("\n")).toContain(`pid ${beside.pid}`);
+    expect(out.lines.join("\n")).toContain(`pid ${reader.pid}`);
+  });
+
   it("never kills from an old lock on Windows: it prints the pid", async () => {
     const dir = copy();
     const proc = sleepIn(path.join(dir, "project"));
@@ -248,6 +265,21 @@ describe("5: .env values are read as the build reads them", () => {
     expect(pick(envValues(dir))).toEqual(WANT);
   });
 
+  it("asks the site's own Vite when there is one, not the kit's reading of the files", () => {
+    const dir = project({
+      ".env": "A=from the file\n",
+      "package.json": {},
+      "node_modules/vite/package.json": { name: "vite", main: "index.js" },
+      "node_modules/vite/index.js": "exports.loadEnv = (mode, root, prefix) => ({ A: [mode, root === process.env.WANT_ROOT, prefix].join('|') });",
+    });
+    process.env.WANT_ROOT = dir;
+    try {
+      expect(envValues(dir)).toEqual({ A: "production|true|" });
+    } finally {
+      delete process.env.WANT_ROOT;
+    }
+  });
+
   it("lets a later file override an earlier one", () => {
     const dir = project({ ".env": "K=base\nL=base\n", ".env.production": "K=prod\n", ".env.production.local": "L=local\n" });
     const env = envValues(dir);
@@ -261,6 +293,18 @@ describe("6: what counts as adoption", () => {
   it("is not a Markdown file, a comment or a string that only mentions held.json", () => {
     const dir = project({ "docs/silo.json": silo, "README.md": "We use src/lib/seo/held.json and applyHeld.", "src/notes.ts": '// import held from "./held.json"; applyHeld(pages)\n/* applyHeld(x) */\nexport const s = "see held.json";\n', "src/page.astro": "<!-- applyHeld(a) -->\n<p>held.json</p>" });
     expect(isAdopted(dir)).toBe(false);
+  });
+
+  it("is a file that only passes the kit's held helpers on", () => {
+    expect(isAdopted(project({ "docs/silo.json": silo, "lib/held.ts": 'export { applyHeld } from "@milindkusahu/site-kit/seo/held";\n' }))).toBe(true);
+    expect(isAdopted(project({ "docs/silo.json": silo, "lib/held.ts": 'export * from "@milindkusahu/site-kit/seo/held";\n' }))).toBe(true);
+    expect(isAdopted(project({ "docs/silo.json": silo, "lib/other.ts": 'export { a } from "./seo/other";\nexport const b = 1;\n' }))).toBe(false);
+  });
+
+  it("is not code kept in docs, research or public", () => {
+    for (const folder of ["docs", "research", "public"]) {
+      expect(isAdopted(project({ "docs/silo.json": silo, [`${folder}/example.ts`]: "export const live = applyHeld(pages, held);\n" }))).toBe(false);
+    }
   });
 
   it("is an import or a call in code, also outside src/", () => {
