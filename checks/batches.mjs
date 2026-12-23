@@ -6,8 +6,10 @@
 // are not touched, so nothing that stops the run (Ctrl+C, a kill, a crash) can leave a simulated build or an invented date behind.
 // One run at a time per project, through a lock that a dead run doesn't hold.
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { cpSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { cpSync, constants, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { parseEnv } from "node:util";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -104,7 +106,9 @@ function lockFile(root) {
   return path.join(os.tmpdir(), `site-kit-batches-${createHash("sha1").update(realpathSync(root)).digest("hex").slice(0, 12)}.lock`);
 }
 
-const readLock = (file) => {
+export const MARK_FILE = ".site-kit-batches-mark";
+
+export const readLock = (file) => {
   try {
     const data = JSON.parse(readFileSync(file, "utf8"));
     return typeof data === "number" ? { pid: data } : data;
@@ -113,10 +117,61 @@ const readLock = (file) => {
   }
 };
 
-/** What a dead run left: its servers (stopped by the pid in its lock) and its copy. */
-function cleanDeadRun(lock) {
-  for (const pid of lock.servers ?? []) stopTree({ pid });
-  if (lock.tmp && path.basename(lock.tmp).startsWith("site-kit-batches-")) rmSync(lock.tmp, { recursive: true, force: true });
+// A copy this command made: a real folder (not a link) that is a direct child of the OS temp folder, named like one,
+// and holding the mark the lock names. A lock that is half written, edited or points anywhere else proves nothing.
+function ownedCopy(lock) {
+  if (typeof lock?.tmp !== "string" || typeof lock.mark !== "string" || lock.mark.length < 16) return null;
+  try {
+    const stat = lstatSync(lock.tmp);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return null;
+    const real = realpathSync(lock.tmp);
+    if (path.dirname(real) !== realpathSync(os.tmpdir()) || !path.basename(real).startsWith("site-kit-batches-")) return null;
+    return readFileSync(path.join(real, MARK_FILE), "utf8") === lock.mark ? real : null;
+  } catch {
+    return null;
+  }
+}
+
+const readOut = (command, args) => {
+  const run = spawnSync(command, args, { encoding: "utf8", windowsHide: true });
+  return run.status === 0 ? run.stdout : null;
+};
+
+// The working folder of a process, or null when it can't be read (no /proc, no lsof, no permission, gone).
+function cwdOf(pid, platform) {
+  if (platform === "linux") {
+    try { return readlinkSync(`/proc/${pid}/cwd`); } catch { return null; }
+  }
+  const out = readOut("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"]);
+  return out?.split("\n").find((l) => l.startsWith("n"))?.slice(1) ?? null;
+}
+
+/** Whether a pid from a dead run's lock is that run's own: its folder or command line lies in the copy, and it started no earlier than the run. */
+function provedOwn(pid, copy, lock, platform) {
+  if (platform === "win32") return { ok: false, why: "Windows: a process isn't stopped from an old lock" };
+  const cwd = cwdOf(pid, platform);
+  const command = readOut("ps", ["-o", "command=", "-p", String(pid)]);
+  const startText = readOut("ps", ["-o", "lstart=", "-p", String(pid)]);
+  if (cwd === null && command === null) return { ok: false, why: "it can't be read (gone, or not permitted)" };
+  const inside = (value) => typeof value === "string" && (value === copy || value.startsWith(`${copy}${path.sep}`) || value.includes(copy));
+  if (!inside(cwd) && !inside(command?.trim())) return { ok: false, why: "its folder and command aren't in the dead run's copy" };
+  const startedAt = startText ? new Date(startText.trim()).getTime() : Number.NaN;
+  if (!(startedAt >= Number(lock.startedAt) - 1500)) return { ok: false, why: "it started before the dead run, or its start can't be read" };
+  return { ok: true };
+}
+
+/**
+ * What a dead run left: its servers, stopped only when each is proved to be the run's own (a pid can be reused by anything), and its copy,
+ * removed only when it is the copy this command made. What can't be proved is left alone and named with its pid.
+ */
+export function cleanDeadRun(lock, { log = (m) => process.stderr.write(`${m}\n`), platform = process.platform } = {}) {
+  const copy = ownedCopy(lock);
+  for (const pid of lock?.servers ?? []) {
+    const proof = copy ? provedOwn(pid, copy, lock, platform) : { ok: false, why: "the lock names no copy this command made" };
+    if (proof.ok) stopTree({ pid });
+    else log(`site-kit batches: left running pid ${pid} from a dead run (${proof.why}). Stop it yourself if it is yours.`);
+  }
+  if (copy) rmSync(copy, { recursive: true, force: true });
 }
 
 /** Takes the project's lock. The lock of a dead run (a kill, a crash) is taken over and its leftovers removed; a live one is an error. */
@@ -170,17 +225,34 @@ function copyProject(root, to) {
 
 const ENV_FILES = [".env", ".env.local", ".env.production", ".env.production.local"];
 
-/** The values of the project's .env files, which the copy doesn't hold, for the build's environment (the real environment wins). */
-function envValues(root) {
+// `$NAME`, `${NAME}` and `${NAME:-default}` as dotenv-expand reads them (Vite's loader), `\$` a literal dollar.
+function expand(value, known) {
+  return value.replace(/\\\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (all, braced, fallback, bare) => {
+    if (all === "\\$") return "$";
+    const found = known[braced ?? bare] ?? process.env[braced ?? bare];
+    return found ? found : (fallback ?? "");
+  });
+}
+
+/** Node's parser (comments, quotes, multi-line values) plus expansion, for a site that has no Vite. Later files override earlier ones. */
+function nodeEnvValues(root) {
   const values = {};
-  for (const name of ENV_FILES) {
-    if (!existsSync(path.join(root, name))) continue;
-    for (const line of readFileSync(path.join(root, name), "utf8").split(/\r?\n/)) {
-      const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
-      if (m && !line.trim().startsWith("#")) values[m[1]] = m[2].replace(/^(["'])(.*)\1$/, "$2");
-    }
-  }
-  return values;
+  for (const name of ENV_FILES) if (existsSync(path.join(root, name))) Object.assign(values, parseEnv(readFileSync(path.join(root, name), "utf8")));
+  const out = {};
+  for (const [key, value] of Object.entries(values)) out[key] = expand(value, { ...values, ...out });
+  return out;
+}
+
+/**
+ * The values of the project's .env files, which the copy doesn't hold, for the build's environment. The site's own Vite
+ * (loadEnv("production", root, ""), which Astro builds with) reads them when the site has it; otherwise Node's parser does.
+ */
+export function envValues(root) {
+  try {
+    const { loadEnv } = createRequire(path.join(root, "package.json"))("vite");
+    if (typeof loadEnv === "function") return loadEnv("production", root, "");
+  } catch { /* no Vite here: Node's parser reads them */ }
+  return nodeEnvValues(root);
 }
 
 // What a build must not change in the real project, whatever path it writes by: dist, held.json and the plan files.
@@ -250,7 +322,9 @@ export async function runBatches(root, options) {
   const lock = takeLock(root);
   const tmp = mkdtempSync(path.join(os.tmpdir(), "site-kit-batches-"));
   const run = { children: new Set(), lock };
-  recordInLock(lock, (l) => ({ ...l, tmp }));
+  const mark = randomBytes(16).toString("hex");
+  writeFileSync(path.join(tmp, MARK_FILE), mark);
+  recordInLock(lock, (l) => ({ ...l, tmp, mark, startedAt: Date.now() }));
   const cleanup = () => {
     for (const child of run.children) stopTree(child);
     rmSync(tmp, { recursive: true, force: true });
@@ -283,7 +357,7 @@ async function checkStates({ root, tmp, run, options }, states) {
     const before = fingerprint(root);
     const problems = await checkState({ dir, env, run, options }, state);
     const changed = fingerprint(root).filter((line) => !before.includes(line));
-    if (changed.length > 0) problems.push(...problem("batches/real-project-changed", state.n, `A build or test changed the real project, not its copy (it must write relative to its own folder): ${changed.slice(0, 5).join(" | ")}. Look for an absolute path in the build.`));
+    if (changed.length > 0) problems.push(...problem("batches/real-project-changed", state.n, `A build or test changed the real project, not its copy (it must write relative to its own folder): ${changed.slice(0, 5).join(" | ")}. Look for an absolute path in the build. Build again before any deploy: dist may now hold a simulated batch.`));
     results.push({ n: state.n, held: state.held.length, problems });
   }
   return results;

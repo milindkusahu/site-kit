@@ -1,6 +1,7 @@
 // docs/releases.json: the small release plan of a site with no docs/silo.json. Every address live when the file was
 // made is release 1; each new page names its release. Same shape as the silo's pages and releases.
 import { checkHomeFirst, checkNames, checkParentOrder, checkReleaseSize, checkReleases, checkTranslationOrder } from "./macro.mjs";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { HELD_FILE, addressKey, arr, isNextSite } from "./util.mjs";
@@ -56,12 +57,18 @@ function readPlan(ctx) {
  * Everything that must hold for the release plan once a site has docs/releases.json or src/lib/seo/held.json. It fails closed: no plan,
  * two plans, no `releases` or a misspelt key would otherwise publish every held page with every check green. Returns the plan, or null.
  */
+function gitIgnores(root, file) {
+  const inside = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: root, stdio: "ignore", windowsHide: true });
+  return inside.status === 0 && spawnSync("git", ["check-ignore", "-q", file], { cwd: root, stdio: "ignore", windowsHide: true }).status === 0;
+}
+
 export function checkAdoptedPlan(ctx) {
   const both = ctx.exists("docs/silo.json") && ctx.exists(FILE);
   if (both) ctx.fail("releases", FILE, "docs/silo.json and docs/releases.json both exist. silo.json is the release plan: delete docs/releases.json (or move its pages into the silo).");
   if (!ctx.adopted && !ctx.exists(FILE)) return null;
   if (isNextSite(ctx.root)) ctx.fail("held", "package.json", "Held pages on a Next.js site are not supported yet (dynamicParams = false fails with cacheComponents, and notFound() answers 200 on a held address's first request). Adopt them on an Astro site.");
   if (!ctx.exists(HELD_FILE) && !ctx.creating) ctx.fail("held", HELD_FILE, "src/lib/seo/held.json is missing, but the site has a release plan for held pages or its source uses held.json. Run `site-kit held` and commit it: without it nothing is held and every later page is public.");
+  if (gitIgnores(ctx.root, HELD_FILE)) ctx.fail("held", HELD_FILE, "src/lib/seo/held.json is git-ignored. It must be committed: a clean checkout (the weekly publisher's, CI's) would have no held list and publish every later page.");
   const plan = readPlan(ctx);
   if (!plan) {
     if (ctx.adopted) ctx.fail("releases", HELD_FILE, "The site has src/lib/seo/held.json but no release plan (docs/silo.json or docs/releases.json), so what is held can't be known. Restore the plan.");
@@ -98,6 +105,7 @@ export function checkHeldBuild(ctx) {
   if (!existsSync(file)) return;
   const scripts = JSON.parse(readFileSync(file, "utf8")).scripts ?? {};
   for (const [name, command] of Object.entries(scripts)) {
+    if (/\bheld\s+(?:--include\s+)?--rebuild\b/.test(String(command))) ctx.fail("held", "package.json", `Script "${name}" runs \`site-kit held --rebuild\`, which switches the shrink guard off. It is for a person who has read the list of pages that become public, never in a script.`);
     if (String(command).includes("SITE_KIT_HELD") && !String(command).includes("dist-held")) ctx.fail("held", "package.json", `Script "${name}" builds with held pages but doesn't write to dist-held. That build must never land in dist, which is what gets deployed.`);
   }
 }

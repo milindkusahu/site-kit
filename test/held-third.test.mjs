@@ -149,7 +149,7 @@ describe("4: a missing or misspelt plan fails closed", () => {
   });
 
   it("writes liveOn for a release that has gone live", async () => {
-    const dir = project({ "docs/releases.json": plan({ releases: [{ n: 1, liveOn: "2026-12-01" }, { n: 2, liveOn: "2026-12-08" }] }) });
+    const dir = project({ "docs/releases.json": plan({ releases: [{ n: 1, liveOn: "2026-12-01" }, { n: 2, liveOn: "2026-12-08" }] }), [HELD]: heldJson(["/a/"]) });
     expect((await cli(dir, ["held"])).code).toBe(0);
     expect(JSON.parse(readFileSync(path.join(dir, HELD), "utf8")).liveOn).toEqual({ "/a/": "2026-12-08" });
   });
@@ -169,7 +169,7 @@ describe("4: a missing or misspelt plan fails closed", () => {
 
 describe("suspected: SITE_KIT_HELD left set in a shell", () => {
   it("a normal `site-kit held` refuses it, and --include needs it", async () => {
-    const dir = project({ "docs/releases.json": plan() });
+    const dir = project({ "docs/releases.json": plan(), [HELD]: heldJson(["/a/"]) });
     const normal = await cli(dir, ["held"], { SITE_KIT_HELD: "include" });
     expect(normal.code).toBe(1);
     expect(normal.stderr).toMatch(/SITE_KIT_HELD=include is set/);

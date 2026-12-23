@@ -52,7 +52,7 @@ describe("names and dates", () => {
 
 describe("a translation goes live after its original", () => {
   const check = (pages) => {
-    const ctx = createContext(os.tmpdir());
+    const ctx = createContext(tmp("ctx-"));
     checkReleasePlan(ctx, { releases: [{ n: 1, liveOn: "2026-12-22" }], pages });
     return ctx.problems.map((x) => x.message).join("\n");
   };
@@ -79,7 +79,7 @@ describe("release order and the cap", () => {
   it("counts translations against RELEASE_CAP", () => {
     const pages = [{ path: "/", type: "home", release: 1 }];
     for (let i = 0; i < 3; i += 1) pages.push({ path: `/p${i}/`, type: "explainer", release: 2, translations: [`/es/p${i}/`, `/pt/p${i}/`] });
-    const ctx = createContext(os.tmpdir());
+    const ctx = createContext(tmp("ctx-"));
     checkMacroSilo(ctx, { version: 2, sourceContext: null, pages, releases: [{ n: 1, liveOn: "2026-12-22" }] });
     expect(ctx.problems.map((p) => p.message).join("\n")).toMatch(new RegExp(`Release 2 has 9 pages.*${RELEASE_CAP}`));
   });
@@ -101,7 +101,7 @@ describe("a page's parent is live before it or in the same batch", () => {
     { path: "/child/", release: 2, parent: "/hub/", names: ["Child"] },
   ];
   const problems = (pages) => {
-    const ctx = createContext(os.tmpdir());
+    const ctx = createContext(tmp("ctx-"));
     checkReleasePlan(ctx, { releases: [{ n: 1, liveOn: "2026-12-22" }], pages });
     return ctx.problems.map((p) => p.message).join("\n");
   };
@@ -125,7 +125,7 @@ describe("release plan for a site with no silo.json", () => {
 
   it("validates pages, releases, order and the cap", () => {
     const check = (value) => {
-      const ctx = createContext(os.tmpdir());
+      const ctx = createContext(tmp("ctx-"));
       checkReleasePlan(ctx, value);
       return ctx.problems.map((p) => p.message).join("\n");
     };
@@ -140,7 +140,7 @@ describe("release plan for a site with no silo.json", () => {
   it("keeps src/lib/seo/held.json equal to the plan, and reports a stale one", () => {
     const dir = project({ "docs/releases.json": plan() });
     expect(heldFileProblem(dir)).toBeNull();
-    writeHeldFile(dir);
+    writeHeldFile(dir, undefined, { shrink: false });
     expect(heldFileProblem(dir)).toBeNull();
     expect(JSON.parse(readFileSync(path.join(dir, HELD_FILE), "utf8"))).toEqual({ held: ["/a/", "/b/", "/es/a/"], liveOn: {} });
     writeFileSync(path.join(dir, "docs/releases.json"), JSON.stringify(plan({ releases: [{ n: 1, liveOn: "2026-12-22" }, { n: 2, liveOn: "2026-12-29" }] })));
@@ -155,7 +155,7 @@ describe("site-kit held and releases init", () => {
 
   it("held writes src/lib/seo/held.json from the plan", () => {
     const dir = project({ "docs/releases.json": plan() });
-    expect(run(dir, "held").status).toBe(0);
+    expect(run(dir, "held", "--rebuild").status).toBe(0);
     expect(JSON.parse(readFileSync(path.join(dir, HELD_FILE), "utf8")).held).toEqual(["/a/", "/b/", "/es/a/"]);
   });
 
@@ -223,7 +223,7 @@ describe("the build with held pages never lands in dist", () => {
 
 describe("E: a liveOn in the future", () => {
   const check = (liveOn, now) => {
-    const ctx = createContext(os.tmpdir());
+    const ctx = createContext(tmp("ctx-"));
     ctx.now = now;
     checkReleasePlan(ctx, { releases: [{ n: 1, liveOn: "2026-12-01" }, { n: 2, liveOn }], pages: [{ path: "/", release: 1 }, { path: "/a/", release: 2, names: ["Alpha tool"] }] });
     return ctx.problems.map((p) => p.message).join("\n");
@@ -259,7 +259,7 @@ describe("F: routes, menus and related links must read the filtered list", () =>
 
 describe("a page of a later release needs its names", () => {
   const check = (pages) => {
-    const ctx = createContext(os.tmpdir());
+    const ctx = createContext(tmp("ctx-"));
     checkReleasePlan(ctx, { releases: [{ n: 1, liveOn: "2026-12-22" }], pages });
     return ctx.problems.map((p) => p.message).join("\n");
   };

@@ -184,7 +184,7 @@ describe("the copy is its own project", () => {
   it("fails loudly when a build writes into the real dist by an absolute path", async () => {
     const s = site();
     const results = await withEnv({ ...s.env, BATCH_REAL_DIST: path.join(s.root, "dist") }, () => runBatches(s.root, options(s, { only: 2 })));
-    expect(results[0].problems.some((p) => p.rule === "batches/real-project-changed" && /oops\.html|dist/.test(p.message))).toBe(true);
+    expect(results[0].problems.some((p) => p.rule === "batches/real-project-changed" && /oops\.html|dist/.test(p.message) && /build again before any deploy/i.test(p.message))).toBe(true);
   }, 60_000);
 });
 

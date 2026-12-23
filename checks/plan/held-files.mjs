@@ -74,22 +74,33 @@ const inPlan = (plan) => new Set(arr(plan?.pages).flatMap((p) => [p.path, ...arr
 
 const REBUILD = "The plan is the source of truth: run `site-kit held --rebuild` to rebuild held.json from it; it prints the pages that become public.";
 
-/** The held list as it was before this run: the file, else the version git has, else null (a first adoption). Throws on a file it can't read. */
+const git = (root, ...args) => spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
+
+/** The last committed held list: the newest commit that still has the file, found from the site's own folder (a subfolder of its repo works). */
+function committedHeld(root) {
+  const log = git(root, "log", "--format=%H", "--", `./${HELD_FILE}`);
+  if (log.status !== 0) return undefined;
+  for (const hash of log.stdout.split("\n").filter(Boolean)) {
+    const shown = git(root, "show", `${hash}:./${HELD_FILE}`);
+    if (shown.status !== 0) continue;
+    try {
+      return arr(JSON.parse(shown.stdout).held);
+    } catch { /* an unreadable old version: try an older one */ }
+  }
+  return undefined;
+}
+
+/**
+ * The held list as it was before this run: the file, else the newest committed version in git's history. Returns undefined when it
+ * can't be found (no git, never committed, ignored): the caller must not take that for "nothing was held". Throws on a file it can't read.
+ */
 export function previousHeld(root) {
   const file = path.join(root, HELD_FILE);
-  if (existsSync(file)) {
-    try {
-      return arr(JSON.parse(readFileSync(file, "utf8")).held);
-    } catch {
-      throw new Error(`${HELD_FILE} isn't valid JSON (a merge conflict?). ${REBUILD}`);
-    }
-  }
-  const git = spawnSync("git", ["show", `HEAD:${HELD_FILE}`], { cwd: root, encoding: "utf8", windowsHide: true });
-  if (git.status !== 0) return null;
+  if (!existsSync(file)) return committedHeld(root);
   try {
-    return arr(JSON.parse(git.stdout).held);
+    return arr(JSON.parse(readFileSync(file, "utf8")).held);
   } catch {
-    return null;
+    throw new Error(`${HELD_FILE} isn't valid JSON (a merge conflict?). ${REBUILD}`);
   }
 }
 
@@ -99,7 +110,7 @@ export function previousHeld(root) {
  */
 export function shrinkProblems(root, plan) {
   const before = previousHeld(root);
-  if (before === null) return [];
+  if (before === undefined) return [`${HELD_FILE} is missing and no earlier version of it could be found (no git, or it was never committed), so a shorter list can't be ruled out. If this site is being adopted, run \`site-kit releases init https://<domain>\` (a live site) or \`site-kit held --rebuild\` and read the pages it lists; otherwise restore the file. ${REBUILD}`];
   const now = new Set(contents(plan).held.map(addressKey));
   const released = new Set(Object.keys(releaseDates(plan)).map(addressKey));
   const planned = inPlan(plan);
@@ -129,21 +140,16 @@ export function writeHeldFile(root, plan = readReleasePlan(root), { shrink = tru
 /** Rebuilds held.json from the plan whatever it said before. Returns the held list and the pages that become public (null when what was held can't be known). */
 export function rebuildHeldFile(root, plan = readReleasePlan(root)) {
   if (!plan) throw noPlan();
-  let before = null;
+  let before;
   try {
     before = previousHeld(root);
   } catch {
-    const git = spawnSync("git", ["show", `HEAD:${HELD_FILE}`], { cwd: root, encoding: "utf8", windowsHide: true });
-    try {
-      before = git.status === 0 ? arr(JSON.parse(git.stdout).held) : null;
-    } catch {
-      before = null;
-    }
+    before = committedHeld(root);
   }
   const written = contents(plan);
   writeAtomic(root, written);
   const now = new Set(written.held.map(addressKey));
-  return { held: written.held, becomePublic: before === null ? null : before.filter((p) => !now.has(addressKey(p))) };
+  return { held: written.held, becomePublic: before === undefined ? null : before.filter((p) => !now.has(addressKey(p))) };
 }
 
 /** Why the committed held.json is stale, or null. A site with no held.json hasn't adopted held pages, and passes. */

@@ -155,6 +155,51 @@ function jsonHasValue(text, slug) {
   return docs.some((doc) => values(doc).some(same));
 }
 
+// A held slug is a leak in a script only where it sits in an array or object beside slugs or addresses of pages that ARE live: a route list or
+// a search index. A word list or a sentence holds the same word without leaking anything, so it is left alone. (A heuristic: strings are
+// found by quotes and groups by brackets, so a bracket inside a string can confuse it, and a route list built in pieces isn't seen.)
+const SCRIPT_FILE = /\.(m?js|cjs)$/i;
+const normalizeSlug = (value) => value.trim().replace(/^\/+|\/+$/g, "").toLowerCase().replace(/[_ ]/g, "-");
+
+function groupAround(text, index) {
+  const open = { "[": "]", "{": "}" };
+  let depth = 0;
+  let start = -1;
+  for (let i = index - 1; i >= Math.max(0, index - 3000); i -= 1) {
+    if (text[i] === "]" || text[i] === "}") depth += 1;
+    else if (text[i] === "[" || text[i] === "{") {
+      if (depth === 0) { start = i; break; }
+      depth -= 1;
+    }
+  }
+  if (start < 0) return null;
+  depth = 0;
+  for (let i = index; i < Math.min(text.length, index + 3000); i += 1) {
+    if (text[i] === open[text[start]]  && depth === 0) return [start, i];
+    if (text[i] === "[" || text[i] === "{") depth += 1;
+    else if ((text[i] === "]" || text[i] === "}") && depth > 0) depth -= 1;
+  }
+  return null;
+}
+
+function scriptListHas(text, slug, live) {
+  const literals = [...text.matchAll(/(["'])((?:(?!\1)[^\\\n]){0,80})\1/g)].map((m) => ({ value: normalizeSlug(m[2]), at: m.index }));
+  return literals.filter((l) => l.value === slug).some((l) => {
+    const group = groupAround(text, l.at);
+    return group !== null && literals.some((o) => o !== l && o.at > group[0] && o.at < group[1] && o.value !== "" && o.value !== slug && live.has(o.value));
+  });
+}
+
+// The slugs and paths of the pages the audit crawled, as a script's route list would write them ("contact", "tools/es-about").
+function liveNames(ctx, pages) {
+  const names = new Set();
+  for (const p of pages) {
+    const key = addressKey(ctx.mapper.pathOf(p.url)).replace(/^\//, "").toLowerCase();
+    if (key) { names.add(key); names.add(key.split("/").at(-1)); }
+  }
+  return names;
+}
+
 const isHtml = (rel) => /\.html?$/i.test(rel);
 const tokenOf = (segments) => segments.map((s) => escape(s).replace(/[-_ ]/g, "[-_ ]")).join("[-_/ ]");
 
@@ -186,6 +231,7 @@ function ownedFileProblems(ctx, files, owners, pages) {
 function contentProblems(ctx, built, held, release) {
   const owners = ownersOf(held);
   const names = heldNames(release);
+  const live = liveNames(ctx, built.pages);
   const skipped = { binary: 0 };
   for (const rel of built.files) {
     const read = readBuilt(path.join(built.dir, rel), ctx.maxFileBytes);
@@ -196,6 +242,7 @@ function contentProblems(ctx, built, held, release) {
     for (const p of held) if (mentions(text, p)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} holds the address of held page ${p} (script, data, redirect, search index, service worker or sitemap). Leave it out of the normal build.`);
     if (isHtml(rel)) continue;
     for (const o of owners.filter((x) => x.alone)) if (isDataFile(rel) && jsonHasValue(text, o.alone) && !mentions(text, o.path)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} holds the slug of held page ${o.path} (a search index or data file). Leave it out of the normal build.`);
+    if (SCRIPT_FILE.test(rel)) for (const o of owners.filter((x) => x.alone)) if (scriptListHas(text, o.alone, live)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} lists the slug of held page ${o.path} beside live pages' slugs (a route list or search index). Leave it out of the normal build.`);
     for (const { path: p, name } of names) if (namesIn(text, name)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} names held page ${p} ("${name}"). A count or claim must come from the live list.`);
   }
   if (skipped.binary > 0) ctx.notes.push(`${skipped.binary} binary file(s) not read for addresses (their names were checked).`);

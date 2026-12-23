@@ -4,11 +4,33 @@ import path from "node:path";
 export const HELD_FILE = "src/lib/seo/held.json";
 export const RELEASES_FILE = "docs/releases.json";
 
-const USES_HELD = /held\.json|\bapplyHeld\b|seo\/held["']/;
+// Adoption is an import of held.json (or of the kit's seo/held) or a call of applyHeld in a code file, comments left out: a Markdown file,
+// a comment or a string that only mentions held.json is not adoption, and a wrapper outside src/ is.
+const CODE = /\.(m?[jt]sx?|cjs|cts|astro)$/;
+const SKIP = new Set(["node_modules", ".git", "dist", "dist-held", "target", "coverage", "test-results", ".next", ".astro", ".wrangler", "docs", "research", "public"]);
+const USES = [/\bimport\s[^;]*?from\s*["'][^"']*(?:held\.json|seo\/held)["']/, /\bimport\s*\(\s*["'][^"']*(?:held\.json|seo\/held)["']/, /\brequire\s*\(\s*["'][^"']*held\.json["']/, /\bapplyHeld\s*\(/];
+
+const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+
+// A folder the process may not read (EPERM) holds no code it could be using.
+function entries(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
 
 function sourceUsesHeld(root) {
-  const walk = (dir) => (existsSync(path.join(root, dir)) ? readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "node_modules" ? [] : walk(`${dir}/${e.name}`)) : [`${dir}/${e.name}`])) : []);
-  return walk("src").some((rel) => /\.(m?[jt]sx?|astro|mdx?)$/.test(rel) && rel !== HELD_FILE && statSync(path.join(root, rel)).size < 1_000_000 && USES_HELD.test(readFileSync(path.join(root, rel), "utf8")));
+  const walk = (dir) => entries(path.join(root, dir)).flatMap((e) => (e.isDirectory() ? (SKIP.has(e.name) ? [] : walk(path.join(dir, e.name))) : [path.join(dir, e.name)]));
+  const uses = (rel) => {
+    try {
+      return statSync(path.join(root, rel)).size < 1_000_000 && USES.some((re) => re.test(withoutComments(readFileSync(path.join(root, rel), "utf8"))));
+    } catch {
+      return false; // a link to nowhere, a folder named like a script, a file that can't be read
+    }
+  };
+  return walk(".").some((rel) => CODE.test(rel) && rel !== HELD_FILE && uses(rel));
 }
 
 /**
@@ -45,9 +67,17 @@ export function addressKey(value) {
 
 export function createContext(root) {
   const problems = [];
+  let adopted;
   return {
     root,
-    adopted: isAdopted(root),
+    // Looked up when first asked: it reads the project's code, which a check that never asks shouldn't pay for.
+    get adopted() {
+      adopted ??= isAdopted(root);
+      return adopted;
+    },
+    set adopted(value) {
+      adopted = value;
+    },
     problems,
     fail: (stage, file, message) => problems.push({ stage, file, message }),
     file: (rel) => path.join(root, rel),

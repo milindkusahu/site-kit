@@ -97,7 +97,7 @@ export function checkTranslationOrder(ctx, pages, file = SILO) {
 export function checkReleases(ctx, silo, file = SILO) {
   if (silo.releaseEvery !== undefined && (!Number.isInteger(silo.releaseEvery) || silo.releaseEvery < 1)) ctx.fail("silo", file, "releaseEvery: whole days between releases (7 if left out).");
   for (const r of arr(silo.releases)) if (!Number.isInteger(r.n) || !isDate(r.liveOn)) ctx.fail("silo", file, "Each releases entry needs n (the release number) and liveOn (YYYY-MM-DD).");
-  if (!ctx.adopted && file === SILO) return;
+  if (file === SILO && !ctx.adopted) return;
   const late = releaseOrderProblem(silo);
   if (late) ctx.fail("silo", file, late);
   // A liveOn is a day that has begun somewhere: the latest time zone (UTC+14) decides, so a date that is today in India never fails.

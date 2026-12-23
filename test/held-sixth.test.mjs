@@ -82,9 +82,10 @@ describe("2: a plan that holds pages needs its held.json", () => {
     expect(problems.some((p) => p.rule === "plan/release-plan" && /held\.json is missing/.test(p.message))).toBe(true);
   });
 
-  it("lets `site-kit held` and `releases init` create it", async () => {
+  it("lets `site-kit held --rebuild` create it, and a plain `site-kit held` refuses to guess the old list", async () => {
     const dir = project({ "docs/releases.json": plan() });
-    expect((await cli(dir, ["held"])).code).toBe(0);
+    expect((await cli(dir, ["held"])).code).toBe(1);
+    expect((await cli(dir, ["held", "--rebuild"])).code).toBe(0);
     expect(JSON.parse(readFileSync(path.join(dir, HELD), "utf8")).held).toEqual(["/a/"]);
     expect(messages(dir)).toBe("");
   });
@@ -230,6 +231,6 @@ describe("8: a Next.js site can't adopt yet", () => {
     expect(messages(project({ ...next, [HELD]: heldJson(["/a/"]) }))).toMatch(/not supported yet/);
   });
   it("does not touch an Astro site", async () => {
-    expect((await cli(project({ "package.json": { dependencies: { astro: "^7" } }, "docs/releases.json": plan() }), ["held"])).code).toBe(0);
+    expect((await cli(project({ "package.json": { dependencies: { astro: "^7" } }, "docs/releases.json": plan() }), ["held", "--rebuild"])).code).toBe(0);
   });
 });

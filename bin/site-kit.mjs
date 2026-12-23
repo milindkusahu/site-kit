@@ -54,6 +54,7 @@ async function held() {
   const { checkAdoptedPlan } = await kitModule("checks/plan/release-plan.mjs");
   const unknown = rest.filter((a) => a !== "--include" && a !== "--rebuild");
   if (unknown.length > 0) throw new Error(`Unknown option ${unknown[0]}. Usage: site-kit held [--include] [--rebuild]`);
+  if (rest.includes("--rebuild") && process.env["CI"]) throw new Error("CI is set: `site-kit held --rebuild` is for a person who has read the pages it makes public, never for a build or a script.");
   const include = rest.includes("--include");
   const env = process.env["SITE_KIT_HELD"] === "include";
   if (env && !include) throw new Error("SITE_KIT_HELD=include is set, so this is the build with held pages. Run `site-kit held --include` for it, or unset SITE_KIT_HELD for the normal build: a normal build must never publish held pages.");
@@ -95,7 +96,7 @@ async function releases() {
   const plan = { releaseEvery: 7, releases: [{ n: 1, liveOn: today }], pages: paths.map((p) => ({ path: p, release: 1 })) };
   mkdirSync("docs", { recursive: true });
   writeFileSync(RELEASES_FILE, `${JSON.stringify(plan, null, 2)}\n`);
-  writeHeldFile(process.cwd());
+  writeHeldFile(process.cwd(), undefined, { shrink: false }); // a first adoption: nothing was held before
   process.stdout.write(`Release plan: ${plan.pages.length} live address(es) written to ${RELEASES_FILE} as release 1, and src/lib/seo/held.json (nothing held yet). Add each new page with its release.\n`);
   return 0;
 }
