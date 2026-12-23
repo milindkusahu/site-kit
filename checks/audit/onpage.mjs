@@ -55,7 +55,7 @@ export function checkDuplicates(ctx, pages, key, rule) {
 const STOP_WORDS = new Set(["a", "an", "the", "and", "or", "of", "for", "in", "on", "with", "your", "is", "how", "online", "free", "to", "vs", "versus", "into"]);
 // "png to jpg" and "jpg to png" are different searches, so word order is dropped except for direction:
 // the words either side of a to/vs/into are kept as "from>to". Everything else is a sorted set.
-const DIRECTION = new Set(["to", "vs", "versus", "into", "a"]); // "a" is Spanish "a" (png a jpg)
+const DIRECTION = new Set(["to", "vs", "versus", "into", "a", "para"]); // "a" is Spanish (png a jpg), "para" Portuguese (png para jpg)
 const BRAND_SEPARATOR = /\s+[|\u00b7\u2013-]\s+(?=[^|\u00b7\u2013-]+$)/;
 
 function titleWords(title) {

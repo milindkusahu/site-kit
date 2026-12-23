@@ -20,6 +20,12 @@ describe("near-duplicate titles", () => {
     expect(titleKey("A vs B")).not.toBe(titleKey("B vs A"));
   });
 
+  it("keeps conversion direction in Portuguese", () => {
+    // quickvideocutter.com, 2026-12-23: two opposite converters failed as one title.
+    expect(run(["Converter MP4 para MOV sem perda | Site", "Converter MOV para MP4 sem perda | Site", "Crop | Site"])).toEqual([]);
+    expect(run(["Converter MP4 para MOV | Site", "MP4 para MOV: converter | Site", "Crop | Site"])).toHaveLength(1);
+  });
+
   it("keeps direction after a leading how-to", () => {
     expect(titleKey("How to Convert PNG to JPG")).not.toBe(titleKey("How to Convert JPG to PNG"));
     expect(titleKey("Cómo convertir PNG a JPG")).not.toBe(titleKey("Cómo convertir JPG a PNG"));
