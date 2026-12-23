@@ -227,6 +227,13 @@ describe("3: a shrunk held list can't be written when the old one can't be found
     expect(JSON.parse(readFileSync(path.join(dir, HELD), "utf8")).held).toEqual(["/a/"]);
   });
 
+  it("says there is no release plan, and claims no held.json, on a site that has neither", async () => {
+    const result = await cli(project({ "package.json": { name: "x" } }), ["held"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/no release plan.*releases init/);
+    expect(result.stderr).not.toMatch(/The site has src\/lib\/seo\/held\.json/);
+  });
+
   it("fails `site-kit plan` when held.json is git-ignored", () => {
     const dir = project({ ...adopted(plan()), [HELD]: heldJson(["/a/"]), ".gitignore": "src/lib/seo/held.json\n" });
     git(dir, "init", "-q");

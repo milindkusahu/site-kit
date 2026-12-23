@@ -71,7 +71,7 @@ export function checkAdoptedPlan(ctx) {
   if (gitIgnores(ctx.root, HELD_FILE)) ctx.fail("held", HELD_FILE, "src/lib/seo/held.json is git-ignored. It must be committed: a clean checkout (the weekly publisher's, CI's) would have no held list and publish every later page.");
   const plan = readPlan(ctx);
   if (!plan) {
-    if (ctx.adopted) ctx.fail("releases", HELD_FILE, "The site has src/lib/seo/held.json but no release plan (docs/silo.json or docs/releases.json), so what is held can't be known. Restore the plan.");
+    if (ctx.adopted) ctx.fail("releases", HELD_FILE, `${ctx.exists(HELD_FILE) ? "The site has src/lib/seo/held.json but no release plan" : "The site has no release plan"} (docs/silo.json or docs/releases.json), so what is held can't be known. Restore the plan, or make one with \`site-kit releases init https://<domain>\`.`);
     return null;
   }
   const file = plan.source === "silo" ? "docs/silo.json" : FILE;

@@ -334,7 +334,7 @@ A page is held while its release (2 or later) has no `liveOn`: finished, checked
 
 1. Change the code and add or update a test.
 2. `bun run check` (typecheck, tests, build, secret scan, and a check that `dist/` is committed and current).
-3. Bump `version` in package.json, commit, then `git tag vX.Y.Z && git push --tags`.
+3. Bump `version` in package.json, commit and push `main`. Wait for its CI run to pass (`gh run watch`), and only then `git tag vX.Y.Z && git push origin vX.Y.Z`: v3.5.0 was tagged first, and six of its own tests failed on GitHub only.
 
 The weekly security sweep moves every project to the newest tag and runs that project's full check before merging. A breaking change gets a major version, and the sweep reports majors to me instead of merging them.
 
