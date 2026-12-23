@@ -2,8 +2,18 @@
 export function heldMode(env) {
     return env["SITE_KIT_HELD"] === "include" ? "preview" : "live";
 }
-// A site without trailing slashes registers "/a", the plan says "/a/": both name one page.
-const keyOf = (path) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+// One key per address: "/a", "/a/" and an accented "/caf%C3%A9/" and "/café/" each name one page. (checks/plan/util.mjs addressKey is the same function.)
+function keyOf(value) {
+    let text = value.split(/[?#]/)[0] ?? "";
+    try {
+        text = decodeURI(text);
+    }
+    catch {
+        // keep it as written
+    }
+    text = `/${text.replace(/^\/+/, "")}`.replace(/\/{2,}/g, "/");
+    return text.length > 1 ? text.replace(/\/+$/, "") : text;
+}
 function withoutHeldAlternates(page, held) {
     if (!page.alternates)
         return page;

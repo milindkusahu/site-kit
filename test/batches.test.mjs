@@ -1,15 +1,16 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { batchStates, runBatches } from "../checks/batches.mjs";
 import { HELD_FILE, readReleasePlan } from "../checks/plan/held-files.mjs";
 
+const bin = path.resolve("bin/site-kit.mjs");
 const plan = {
   releaseEvery: 7,
   releases: [{ n: 1, liveOn: "2026-12-22" }],
-  pages: [{ path: "/", release: 1 }, { path: "/p2/", release: 2 }, { path: "/p3/", release: 3 }, { path: "/p3b/", release: 3 }],
+  pages: [{ path: "/", release: 1 }, { path: "/p2/", release: 2, names: ["Page two"] }, { path: "/p3/", release: 3, names: ["Page three"] }, { path: "/p3b/", release: 3, names: ["Page three b"] }],
 };
 
 describe("batchStates: the site as it is on each later release's day", () => {
@@ -21,9 +22,11 @@ describe("batchStates: the site as it is on each later release's day", () => {
     expect(states[1].plan.releases).toEqual([{ n: 1, liveOn: "2026-12-22" }, { n: 2, liveOn: "2026-12-29" }, { n: 3, liveOn: "2027-01-05" }]);
   });
 
-  it("skips a live release, and a site whose release 1 isn't live", () => {
+  it("skips a live release, and checks a site whose release 1 isn't live yet as if it were", () => {
     expect(batchStates({ ...plan, releases: [...plan.releases, { n: 2, liveOn: "2026-12-29" }] }).map((s) => s.n)).toEqual([3]);
-    expect(batchStates({ ...plan, releases: [] })).toEqual([]);
+    const prelaunch = batchStates({ ...plan, releases: [] });
+    expect(prelaunch.map((s) => s.n)).toEqual([2, 3]);
+    expect(prelaunch[0].held).toEqual(["/p3/", "/p3b/"]);
     expect(batchStates(null)).toEqual([]);
   });
 });
@@ -43,16 +46,29 @@ describe("the release plan reader takes the release data from a path", () => {
   });
 });
 
-describe("site-kit batches", () => {
-  // A stand-in site: the "build" logs the held list it was given, the "server" serves every page of the plan that isn't held,
-  // plus /p3/ always (a hard-coded page), so release 2's day leaks it and release 3's day doesn't.
-  const root = mkdtempSync(path.join(os.tmpdir(), "batches-"));
+// A stand-in site. Its "build" logs where it ran and the held list it was given into BATCH_LOG, and writes a dist of its own;
+// its "server" serves every page of the plan that isn't held, plus /p3/ always (a hard-coded page), and records its pid.
+function site({ slowBuild = false } = {}) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "batches-site-"));
+  const out = mkdtempSync(path.join(os.tmpdir(), "batches-out-"));
   mkdirSync(path.join(root, "docs"), { recursive: true });
   mkdirSync(path.join(root, "dist"), { recursive: true });
+  mkdirSync(path.join(root, "target"), { recursive: true });
+  mkdirSync(path.join(root, "node_modules", "pkg"), { recursive: true });
+  writeFileSync(path.join(root, "node_modules", "pkg", "index.js"), "module.exports = 1;");
+  writeFileSync(path.join(root, "target", "huge.bin"), "not copied");
+  writeFileSync(path.join(root, "dist", "real.html"), "the real build");
+  mkdirSync(path.join(root, "src", "lib", "seo"), { recursive: true });
+  writeFileSync(path.join(root, HELD_FILE), `${JSON.stringify({ held: ["/p2/", "/p3/", "/p3b/"], liveOn: {} }, null, 2)}\n`);
   writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(plan));
-  writeFileSync(path.join(root, "build.mjs"), `import { appendFileSync, readFileSync } from "node:fs";\nappendFileSync("build.log", JSON.stringify(JSON.parse(readFileSync("${HELD_FILE}", "utf8")).held) + "\\n");\n`);
+  writeFileSync(path.join(root, "build.mjs"), `import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+${slowBuild ? 'await new Promise((r) => setTimeout(r, 3000));\n' : ""}appendFileSync(process.env.BATCH_LOG, JSON.stringify({ cwd: process.cwd(), held: JSON.parse(readFileSync("${HELD_FILE}", "utf8")).held, target: existsSync("target"), pkg: existsSync("node_modules/pkg/index.js") }) + "\\n");
+mkdirSync("dist", { recursive: true });
+writeFileSync("dist/simulated.html", "held pages are in here");
+writeFileSync("dist/index.html", "x");
+`);
   writeFileSync(path.join(root, "serve.mjs"), `import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 const page = (t) => '<!doctype html><html lang="en"><head><title>' + t + '</title></head><body><main><h1>' + t + '</h1></main></body></html>';
 createServer((req, res) => {
   const held = JSON.parse(readFileSync("${HELD_FILE}", "utf8")).held;
@@ -60,88 +76,148 @@ createServer((req, res) => {
   if (req.url === "/sitemap.xml") return res.writeHead(200, { "content-type": "application/xml" }).end("<urlset>" + served.map((p) => "<url><loc>http://127.0.0.1:" + process.argv[2] + p + "</loc></url>").join("") + "</urlset>");
   if (served.includes(req.url)) return res.writeHead(200, { "content-type": "text/html" }).end(page(req.url));
   res.writeHead(404, { "content-type": "text/html" }).end(page("Not found"));
-}).listen(Number(process.argv[2]), "127.0.0.1");
+}).listen(Number(process.argv[2]), "127.0.0.1", () => writeFileSync(process.env.BATCH_PID, String(process.pid)));
 `);
+  return { root, log: path.join(out, "build.log"), pid: path.join(out, "server.pid"), env: { BATCH_LOG: path.join(out, "build.log"), BATCH_PID: path.join(out, "server.pid") } };
+}
+const options = (s, extra = {}) => ({ build: "node build.mjs", serve: "node serve.mjs {port}", ...extra });
+const withEnv = async (env, fn) => {
+  const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+};
+const dist = (root) => (existsSync(path.join(root, "dist")) ? readdirSync(path.join(root, "dist")).sort() : null);
+const gone = async (pid) => {
+  for (let i = 0; i < 40 && alive(pid); i += 1) await new Promise((r) => setTimeout(r, 100));
+  return !alive(pid);
+};
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const lines = (file) => readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
-  it("builds and audits each later release, finds the leak on the day it would ship, and restores held.json", async () => {
-    mkdirSync(path.join(root, "src/lib/seo"), { recursive: true });
-    writeFileSync(path.join(root, HELD_FILE), '{ "held": ["/keep/"] }\n');
-    const results = await runBatches(root, { build: "node build.mjs", serve: "node serve.mjs {port}", test: "node -e \"0\"" });
+describe("site-kit batches builds in a copy and never touches the project", () => {
+  it("audits each release, finds the leak on the day it would ship, and leaves dist and held.json as they were", async () => {
+    const s = site();
+    const heldBefore = readFileSync(path.join(s.root, HELD_FILE), "utf8");
+    const results = await withEnv(s.env, () => runBatches(s.root, options(s, { test: 'node -e "0"' })));
     expect(results.map((r) => r.n)).toEqual([2, 3]);
-    expect(readFileSync(path.join(root, "build.log"), "utf8").trim().split("\n")).toEqual(['["/p3/","/p3b/"]', "[]"]);
-    const leaks = (r) => r.problems.filter((p) => p.rule === "plan/held-page-leak").map((p) => p.url);
+    const log = lines(s.log);
+    expect(log.map((l) => l.held)).toEqual([["/p3/", "/p3b/"], []]);
+    expect(log.every((l) => l.cwd !== s.root && !l.cwd.startsWith(`${s.root}${path.sep}`))).toBe(true);
+    expect(log.every((l) => l.target === false && l.pkg === true)).toBe(true); // a copy without target/, with node_modules linked
+    const leaks = (r) => r.problems.filter((p) => p.rule === "plan/held-page-leak");
     expect(leaks(results[0]).length).toBeGreaterThan(0);
     expect(leaks(results[1])).toEqual([]);
-    expect(readFileSync(path.join(root, HELD_FILE), "utf8")).toBe('{ "held": ["/keep/"] }\n');
+    expect(dist(s.root)).toEqual(["real.html"]);
+    expect(readFileSync(path.join(s.root, HELD_FILE), "utf8")).toBe(heldBefore);
+    expect(existsSync(path.join(s.root, "build.log"))).toBe(false);
+  }, 60_000);
+
+  it("gives a build that runs `site-kit held` the simulated state, not the real plan", async () => {
+    const s = site();
+    await withEnv(s.env, () => runBatches(s.root, options(s, { build: `node ${bin} held && node build.mjs` })));
+    expect(lines(s.log).map((l) => l.held)).toEqual([["/p3/", "/p3b/"], []]);
+  }, 60_000);
+
+  it("stops the server it started, and leaves no dist in a project that had none", async () => {
+    const s = site();
+    await withEnv(s.env, () => runBatches(s.root, options(s)));
+    expect(await gone(Number(readFileSync(s.pid, "utf8")))).toBe(true);
+    const bare = site();
+    rmSync(path.join(bare.root, "dist"), { recursive: true });
+    await withEnv(bare.env, () => runBatches(bare.root, options(bare)));
+    expect(dist(bare.root)).toBeNull();
   }, 60_000);
 
   it("reports a failing build or unit test as a problem of that batch", async () => {
-    const bad = await runBatches(root, { build: "node -e \"process.exit(3)\"", serve: "node serve.mjs {port}", only: 2 });
+    const s = site();
+    const bad = await withEnv(s.env, () => runBatches(s.root, options(s, { build: 'node -e "process.exit(3)"', only: 2 })));
     expect(bad[0].problems[0].rule).toBe("batches/build");
-    const failedTests = await runBatches(root, { build: "node build.mjs", serve: "node serve.mjs {port}", test: "node -e \"process.exit(1)\"", only: 3 });
-    expect(failedTests[0].problems.some((p) => p.rule === "batches/test")).toBe(true);
-  }, 60_000);
-});
-
-describe("A: a build that runs `site-kit held` still gets the simulated state", () => {
-  const bin = path.resolve("bin/site-kit.mjs");
-  const root = mkdtempSync(path.join(os.tmpdir(), "batches-held-"));
-  mkdirSync(path.join(root, "docs"), { recursive: true });
-  writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(plan));
-  writeFileSync(path.join(root, "build.mjs"), `import { appendFileSync, readFileSync } from "node:fs";\nappendFileSync("build.log", JSON.stringify(JSON.parse(readFileSync("${HELD_FILE}", "utf8")).held) + "\\n");\n`);
-  writeFileSync(path.join(root, "serve.mjs"), `import { createServer } from "node:http";\ncreateServer((req, res) => res.writeHead(404).end("no")).listen(Number(process.argv[2]), "127.0.0.1");\n`);
-
-  it("gives each release its own held list, though the build rewrites held.json from the plan", async () => {
-    await runBatches(root, { build: `node ${bin} held && node build.mjs`, serve: "node serve.mjs {port}" });
-    expect(readFileSync(path.join(root, "build.log"), "utf8").trim().split("\n")).toEqual(['["/p3/","/p3b/"]', "[]"]);
+    const failed = await withEnv(s.env, () => runBatches(s.root, options(s, { test: 'node -e "process.exit(1)"', only: 3 })));
+    expect(failed[0].problems.some((p) => p.rule === "batches/test")).toBe(true);
+    expect(dist(s.root)).toEqual(["real.html"]);
   }, 60_000);
 
-  it("does not change the real plan or the real held.json", async () => {
-    expect(JSON.parse(readFileSync(path.join(root, "docs", "releases.json"), "utf8")).releases).toHaveLength(1);
-    expect(existsSync(path.join(root, HELD_FILE))).toBe(false);
+  it("fails a --only for a release that isn't waiting", async () => {
+    const s = site();
+    await expect(runBatches(s.root, options(s, { only: 9 }))).rejects.toThrow(/Release 9 isn't waiting/);
   });
 });
 
-describe("B: dist is never left holding a simulated batch", () => {
-  const make = () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "batches-dist-"));
-    mkdirSync(path.join(root, "docs"), { recursive: true });
-    mkdirSync(path.join(root, "dist"), { recursive: true });
-    writeFileSync(path.join(root, "dist", "real.html"), "the real build");
-    writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(plan));
-    writeFileSync(path.join(root, "build.mjs"), `import { mkdirSync, writeFileSync } from "node:fs";\nmkdirSync("dist", { recursive: true });\nwriteFileSync("dist/simulated.html", "held pages are in here");\n`);
-    writeFileSync(path.join(root, "serve.mjs"), `import { createServer } from "node:http";\nimport { writeFileSync } from "node:fs";\ncreateServer((req, res) => res.writeHead(404).end("no")).listen(Number(process.argv[2]), "127.0.0.1", () => writeFileSync("serving.flag", "1"));\n`);
-    return root;
+describe("a run that is killed", () => {
+  const cli = (s, extra = {}) => spawn(process.execPath, [bin, "batches"], { cwd: s.root, stdio: "pipe", env: { ...process.env, ...s.env, ...extra } });
+  const config = (s) => writeFileSync(path.join(s.root, "site-kit.config.json"), JSON.stringify({ batches: { build: "node build.mjs", serve: "node serve.mjs {port}" } }));
+  const waitFor = async (file) => {
+    for (let i = 0; i < 300 && !existsSync(file); i += 1) await new Promise((r) => setTimeout(r, 100));
+    expect(existsSync(file)).toBe(true);
   };
-  const dist = (root) => (existsSync(path.join(root, "dist")) ? readdirSync(path.join(root, "dist")).sort() : null);
+  const exited = (child) => new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal })));
 
-  it("puts the real dist back after a run", async () => {
-    const root = make();
-    await runBatches(root, { build: "node build.mjs", serve: "node serve.mjs {port}" });
-    expect(dist(root)).toEqual(["real.html"]);
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    it(`puts nothing right on ${signal}: the project was never touched, the server stops, the next run works`, async () => {
+      const s = site();
+      config(s);
+      const child = cli(s);
+      const done = exited(child);
+      await waitFor(s.pid);
+      const serverPid = Number(readFileSync(s.pid, "utf8"));
+      child.kill(signal);
+      await done;
+      expect(await gone(serverPid)).toBe(true);
+      expect(dist(s.root)).toEqual(["real.html"]);
+      expect(readFileSync(path.join(s.root, HELD_FILE), "utf8")).toContain('"/p2/"');
+      const again = cli(s);
+      const result = await exited(again);
+      expect(result.code).toBe(1); // the leak of release 2 is a finding, not a lock problem
+    }, 60_000);
+  }
+
+  it("leaves the project untouched on SIGKILL, and the next run isn't blocked by the dead run's lock", async () => {
+    const s = site();
+    config(s);
+    const child = cli(s);
+    const done = exited(child);
+    await waitFor(s.pid);
+    const orphan = Number(readFileSync(s.pid, "utf8"));
+    child.kill("SIGKILL");
+    await done;
+    try { process.kill(orphan, "SIGKILL"); } catch { /* gone */ }
+    expect(dist(s.root)).toEqual(["real.html"]);
+    expect(readFileSync(path.join(s.root, HELD_FILE), "utf8")).toContain('"/p2/"');
+    rmSync(s.pid, { force: true });
+    const again = cli(s);
+    let out = "";
+    again.stdout.on("data", (d) => { out += d; });
+    again.stderr.on("data", (d) => { out += d; });
+    const result = await exited(again);
+    expect(out).not.toMatch(/another/i);
+    expect(result.code).toBe(1);
   }, 60_000);
 
-  it("puts it back when a build fails, and removes it when there was none", async () => {
-    const root = make();
-    await runBatches(root, { build: "node build.mjs && node -e \"process.exit(2)\"", serve: "node serve.mjs {port}" });
-    expect(dist(root)).toEqual(["real.html"]);
-    const bare = make();
-    rmSync(path.join(bare, "dist"), { recursive: true });
-    await runBatches(bare, { build: "node build.mjs", serve: "node serve.mjs {port}" });
-    expect(dist(bare)).toBeNull();
-  }, 60_000);
-
-  it("puts it back when the run is interrupted (Ctrl+C)", async () => {
-    const root = make();
-    writeFileSync(path.join(root, "site-kit.config.json"), JSON.stringify({ batches: { build: "node build.mjs", serve: "node serve.mjs {port}" } }));
-    const child = spawn(process.execPath, [path.resolve("bin/site-kit.mjs"), "batches"], { cwd: root, stdio: "ignore" });
-    for (let i = 0; i < 200 && !existsSync(path.join(root, "serving.flag")); i += 1) await new Promise((r) => setTimeout(r, 100));
-    expect(existsSync(path.join(root, "serving.flag"))).toBe(true);
-    expect(dist(root)).toEqual(["simulated.html"]); // mid-run, dist holds a simulated batch
-    const exited = new Promise((resolve) => child.on("exit", resolve));
-    child.kill("SIGINT");
-    await exited;
-    expect(dist(root)).toEqual(["real.html"]);
-    expect(existsSync(path.join(root, HELD_FILE))).toBe(false);
-  }, 60_000);
+  it("refuses a second run at the same time, and leaves the real dist alone", async () => {
+    const s = site({ slowBuild: true });
+    config(s);
+    const first = cli(s);
+    const firstDone = exited(first);
+    await new Promise((r) => setTimeout(r, 1200));
+    const second = cli(s);
+    let err = "";
+    second.stderr.on("data", (d) => { err += d; });
+    const result = await exited(second);
+    expect(result.code).toBe(1);
+    expect(err).toMatch(/another site-kit batches run/i);
+    expect(dist(s.root)).toEqual(["real.html"]);
+    await firstDone;
+    expect(dist(s.root)).toEqual(["real.html"]);
+  }, 90_000);
 });

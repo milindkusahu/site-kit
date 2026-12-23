@@ -16,6 +16,9 @@ import { CONTENT_TYPES } from "./page-types.mjs";
 import { checkSimilarity } from "./similarity.mjs";
 import { heldPaths } from "../plan/held.mjs";
 import { readReleasePlan } from "../plan/held-files.mjs";
+import { releaseTooEarly } from "../plan/macro.mjs";
+import { checkAdoptedPlan } from "../plan/release-plan.mjs";
+import { createContext, isAdopted } from "../plan/util.mjs";
 import { checkHeldLeaks, checkHeldOrphans, heldSeeds, prepareHeldPages } from "./held.mjs";
 import { checkBrandHead, checkShareImages, checkSvgFavicon } from "./brand.mjs";
 import { checkSchemaProps } from "./schema-props.mjs";
@@ -41,8 +44,9 @@ function loadPlan(root, override) {
   }
   const decisionsFile = path.join(root, "docs", "research", "serp-decisions.json");
   const decisions = existsSync(decisionsFile) ? readJson(decisionsFile) : {};
-  const release = override ?? readReleasePlan(root);
-  return { silo, briefs, decisions, release, held: heldPaths(release) };
+  const adopted = isAdopted(root);
+  const release = override ?? (adopted || existsSync(path.join(root, "docs", "releases.json")) ? readReleasePlan(root) : null);
+  return { silo, briefs, decisions, release, held: heldPaths(release), adopted };
 }
 
 function linksOf(page, mapper) {
@@ -133,6 +137,11 @@ function checkPlanned(ctx, page, plan, brief) {
   const planned = new Map((plan.silo.pages ?? []).map((p) => [p.path, p.path]));
   const p = byPath(planned, page.plannedPath) ?? page.plannedPath;
   if (!planned.has(p)) ctx.fail("plan/unplanned-page", page.url, "Content page isn't in docs/silo.json. Add it to the silo plan first.");
+  // Until a site has src/lib/seo/held.json the audit keeps the rule it always had.
+  if (!ctx.adopted) {
+    const early = releaseTooEarly(plan.silo, p, ctx.today);
+    if (early) ctx.fail("plan/release-early", page.url, `${early} Build it when its release is due.`);
+  }
   const planBrief = brief ?? byPath(plan.briefs, page.plannedPath);
   if (!planBrief) return ctx.fail("plan/brief-missing", page.url, `No brief in docs/briefs/ for ${p}.`);
   if (page.isTranslation) {
@@ -177,11 +186,34 @@ async function checkLaunchFiles(ctx, pages) {
   if (res.status !== 200 || !res.body.trim()) ctx.fail("ads/ads-txt", "/ads.txt", "Ads are on but ads.txt is empty or missing.");
 }
 
+// An adopted site's release plan must be whole before its held pages mean anything: no plan, two plans, no `releases` or a misspelt key fail here.
+function releasePlanProblems(ctx, root) {
+  const planCtx = createContext(root);
+  checkAdoptedPlan(planCtx);
+  for (const p of planCtx.problems) ctx.fail("plan/release-plan", p.file, p.message);
+}
+
+// Held pages: the normal build must not hold one, the second build must hold every one. Nothing here runs before a site adopts them.
+async function heldChecks(ctx, pages, plan, options) {
+  if (!ctx.adopted) {
+    if (options.include) ctx.fail("plan/release-plan", "src/lib/seo/held.json", "--held audits the build with held pages, but this site hasn't adopted them (no src/lib/seo/held.json).");
+    return;
+  }
+  if (options.include) {
+    prepareHeldPages(ctx, pages, plan.held);
+    if (plan.release) checkHeldOrphans(ctx, pages, plan.release, plan.held);
+    return;
+  }
+  await checkHeldLeaks(ctx, pages, plan.held, { dist: options.dist ?? path.join(options.root, "dist"), release: plan.release });
+}
+
 export async function runAudit(base, options = {}) {
   const problems = [];
-  const ctx = { base, launch: options.launch === true, fail: (rule, url, message) => problems.push({ rule, url, message }) };
+  const ctx = { base, launch: options.launch === true, notes: [], maxFileBytes: options.maxFileBytes ?? 50_000_000, fail: (rule, url, message) => problems.push({ rule, url, message }) };
   const root = options.root ?? process.cwd();
   const plan = loadPlan(root, options.releasePlan);
+  ctx.adopted = plan.adopted;
+  if (plan.adopted && !options.releasePlan) releasePlanProblems(ctx, root);
   const config = auditConfig(root);
   ctx.paragraphLimits = paragraphLimits(config);
   ctx.lengthLimits = lengthLimits(config);
@@ -191,13 +223,9 @@ export async function runAudit(base, options = {}) {
   ctx.productionUrl = (local) => (productionOrigin ? new URL(new URL(local).pathname, productionOrigin).href : local);
   ctx.sitemapSet = new Set(sitemap.map((u) => ctx.mapper.toLocal(u)));
   const include = options.held === "include";
-  const seeds = include ? heldSeeds(ctx, plan.held) : [];
+  const seeds = include && ctx.adopted ? heldSeeds(ctx, plan.held) : [];
   const { pages, inbound } = await crawl(ctx, [new URL("/", base).href, ...ctx.sitemapSet, ...seeds]);
-  if (include) {
-    prepareHeldPages(ctx, pages, plan.held);
-    if (plan.release) checkHeldOrphans(ctx, pages, plan.release, plan.held);
-  }
-  else await checkHeldLeaks(ctx, pages, plan.held, { dist: options.dist, release: plan.release });
+  await heldChecks(ctx, pages, plan, { ...options, root, include });
   markPlanned(ctx, pages, plan.silo);
   for (const page of pages) await checkPage(ctx, page, plan);
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "title", "onpage/duplicate-title");
@@ -221,7 +249,7 @@ export async function runAudit(base, options = {}) {
     await checkIndexNowKey(ctx, root);
     await checkAgentReadiness(ctx, { markdown: !isPreviewHost(base) });
   }
-  return { problems: withoutMovedSkips(problems, pages), pages: pages.length };
+  return { problems: withoutMovedSkips(problems, pages), pages: pages.length, notes: ctx.notes };
 }
 
 export function formatProblems(problems) {

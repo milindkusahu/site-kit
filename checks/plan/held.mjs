@@ -3,7 +3,7 @@
 // tell it exists. Pure and free of file access, so a site's client code may import it.
 // plan: { pages: [{ path, release, translations?: [path] }], releases: [{ n, liveOn }] }.
 // A plan with no releases array holds nothing: a site that hasn't adopted release plans builds as before.
-import { arr, isDate } from "./util.mjs";
+import { addressKey, arr, isDate } from "./util.mjs";
 
 /** The addresses a site's own lock file (see liveFrom in the README) says were live before the plan: every kept path in every language, and the other paths that earned clicks. A plain { "paths": [...] } file works too. */
 export function lockAddresses(lock) {
@@ -17,20 +17,22 @@ export function lockAddresses(lock) {
 export function heldPaths(plan) {
   if (!Array.isArray(plan?.releases)) return new Set();
   const live = new Set(plan.releases.filter((r) => isDate(r.liveOn)).map((r) => r.n));
-  const old = new Set(arr(plan.liveAddresses));
+  const old = new Set(arr(plan.liveAddresses).map(addressKey));
   const held = new Set();
   for (const page of arr(plan.pages)) {
     if (!Number.isInteger(page.release) || page.release < 2 || live.has(page.release)) continue;
     // An address that was live before (liveFrom) is release 1 whatever the plan says: holding it would take a live page down.
-    for (const path of [page.path, ...arr(page.translations)]) if (!old.has(path)) held.add(path);
+    for (const path of [page.path, ...arr(page.translations)]) if (!old.has(addressKey(path))) held.add(path);
   }
   return held;
 }
 
+const heldKeys = (plan) => new Set([...heldPaths(plan)].map(addressKey));
+
 /** The held pages' names ({ path, name }), from each plan page's optional `names`: words only that page's topic uses ("Morse code translator"). The leak check looks for them as well as for the address. */
 export function heldNames(plan) {
-  const held = heldPaths(plan);
-  return arr(plan?.pages).filter((p) => held.has(p.path)).flatMap((p) => arr(p.names).filter((n) => typeof n === "string" && n.trim()).map((name) => ({ path: p.path, name })));
+  const held = heldKeys(plan);
+  return arr(plan?.pages).filter((p) => held.has(addressKey(p.path))).flatMap((p) => arr(p.names).filter((n) => typeof n === "string" && n.trim()).map((name) => ({ path: p.path, name })));
 }
 
 /** { path: liveOn } for every page of a live release after the first, translations included. A page's "published" date is its liveOn, never the day it was built. */
@@ -46,6 +48,6 @@ export function releaseDates(plan) {
 
 /** Files a held page owns ({ path, file }): its plan entry's optional `files` (site paths: share card, images, downloads). */
 export function heldFiles(plan) {
-  const held = heldPaths(plan);
-  return arr(plan?.pages).filter((p) => held.has(p.path)).flatMap((p) => arr(p.files).map((file) => ({ path: p.path, file })));
+  const held = heldKeys(plan);
+  return arr(plan?.pages).filter((p) => held.has(addressKey(p.path))).flatMap((p) => arr(p.files).map((file) => ({ path: p.path, file })));
 }

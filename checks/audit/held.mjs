@@ -1,20 +1,16 @@
 // Held pages (a page whose release has no liveOn yet, see checks/plan/held.mjs). The normal build must not contain
 // one: plan/held-page-leak. The second build (held: "include") must contain every one, as noindex and outside the
 // sitemap, and it then checks them like live pages: the audit treats them as indexable once that is proven.
+// A check here that has nothing to read says so (plan/held-dist-wrong, plan/held-file-unread, the notes), never "fine".
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { heldFiles, heldNames, releaseDates } from "../plan/held.mjs";
-import { fetchRaw } from "./fetch.mjs";
+import { addressKey } from "../plan/util.mjs";
+import { fetchRaw, follow } from "./fetch.mjs";
 import { jsonLd, walkJson } from "./html.mjs";
-import { pathKey } from "./paths.mjs";
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** Whether text names the address: "/a/" matches "/a", "/a/", "/a/." and "/a?x" but not "/a/b/", "/a-b" or "/a.png". */
-export function mentions(text, heldPath) {
-  const spellings = new Set([pathKey(heldPath), pathKey(encodeURI(heldPath)), pathKey(safeDecode(heldPath))]);
-  return [...spellings].some((key) => new RegExp(`(?<![\\w/.%-])${escape(key)}(?:/(?![\\w%-])|(?![\\w/.%-]))`).test(text));
-}
 
 function safeDecode(value) {
   try {
@@ -24,42 +20,63 @@ function safeDecode(value) {
   }
 }
 
-// Absolute links to this site (local and production origin) read as the path, so https://example.com/a/ names /a/.
-const ownText = (ctx, text) => text.replaceAll(ctx.base.replace(/\/$/, ""), "").replaceAll(new URL(ctx.productionUrl(new URL("/", ctx.base).href)).origin, "");
+/** Whether text names the address: "/a/" matches "/a", "/A/", "/a/", "/a/." and "/a?x" but not "/a/b/", "/a-b" or "/a.png". Percent-encoded spellings count. */
+export function mentions(text, heldPath) {
+  const key = addressKey(heldPath);
+  const spellings = new Set([key, encodeURI(key)]);
+  return [...spellings].some((spelling) => new RegExp(`(?<![\\w/.%-])${escape(spelling)}(?:/(?![\\w%-])|(?![\\w/.%-]))`, "i").test(text));
+}
 
-const markdownTwin = (p) => (p.endsWith("/") ? `${p}index.md` : `${p}.md`);
+// Every way a link to this site is written: http or https, with or without www, in the local and the production origin.
+function siteHosts(ctx) {
+  const bare = (origin) => new URL(origin).host.replace(/^www\./i, "").toLowerCase();
+  return new Set([bare(ctx.base), bare(ctx.productionUrl(new URL("/", ctx.base).href))]);
+}
+
+const ownOrigin = (ctx) => new RegExp(`(?:https?:)?//(?:www\\.)?(?:${[...siteHosts(ctx)].map(escape).join("|")})(?=[/?#"'\\s)>]|$)`, "gi");
+// Absolute links to this site read as the path, so HTTP://WWW.example.com/a/ names /a/.
+const ownText = (ctx, text) => text.replace(ownOrigin(ctx), "");
+
 const robotsMeta = (page) => page.root.querySelector('meta[name="robots"]');
+
+// Where a held page could answer: the page, its Markdown and HTML twins, with and without the slash, in other casing.
+function variantsOf(heldPath) {
+  const key = addressKey(heldPath);
+  const dir = key === "/" ? "/" : `${key}/`;
+  return [dir, key, `${dir}index.md`, `${dir}index.html`, `${key}.md`, `${key}.html`, dir.toUpperCase(), `${dir.toUpperCase()}index.html`].filter((v, i, all) => all.indexOf(v) === i);
+}
 
 async function servedProblems(ctx, held) {
   for (const p of held) {
-    for (const [what, where] of [["page", p], ["Markdown copy", markdownTwin(p)]]) {
-      const res = await fetchRaw(new URL(where, ctx.base).href);
-      if (res.status === 200) ctx.fail("plan/held-page-leak", new URL(where, ctx.base).href, `The ${what} of held page ${p} is served. A held page returns 404 until its release has a liveOn.`);
+    for (const where of variantsOf(p)) {
+      const res = await follow(new URL(encodeURI(where), ctx.base).href);
+      if (res.status === 200) ctx.fail("plan/held-page-leak", new URL(where, ctx.base).href, `The ${where.endsWith(".md") ? "Markdown copy" : "page"} ${where} of held page ${p} is served (${res.hops.length ? "after a redirect" : "200"}). A held page returns 404 until its release has a liveOn.`);
     }
   }
 }
 
 async function listingProblems(ctx, held) {
   const llms = await fetchRaw(new URL("/llms.txt", ctx.base).href);
-  const sitemapPaths = [...ctx.sitemapSet].map((u) => ctx.mapper.pathOf(u));
+  const sitemapKeys = [...ctx.sitemapSet].map((u) => addressKey(ctx.mapper.pathOf(u)));
   for (const p of held) {
-    if (sitemapPaths.some((s) => pathKey(s) === pathKey(p))) ctx.fail("plan/held-page-leak", p, `Held page ${p} is in the sitemap.`);
+    if (sitemapKeys.includes(addressKey(p))) ctx.fail("plan/held-page-leak", p, `Held page ${p} is in the sitemap.`);
     if (llms.status === 200 && mentions(ownText(ctx, llms.body), p)) ctx.fail("plan/held-page-leak", "/llms.txt", `llms.txt lists held page ${p}.`);
   }
 }
 
 const URL_ATTRS = "[href], [src], [poster], [action], [data-src], [data-href], link[href], meta[content]";
+const URL_VALUES = ["href", "src", "poster", "action", "data-src", "data-href", "content"];
 
-// Where each address in an attribute points once resolved against the page and the site's origins ("held/", "../held/", "//host/held/").
+// Where each address in an attribute points once resolved against the page ("held/", "../held/", "//host/held/", "http://www.host/held/").
 function resolvedPaths(ctx, page) {
-  const origins = new Set([new URL(ctx.base).origin, new URL(ctx.productionUrl(new URL("/", ctx.base).href)).origin]);
+  const hosts = siteHosts(ctx);
   const paths = new Set();
   for (const el of page.root.querySelectorAll(URL_ATTRS)) {
-    for (const value of [el.getAttribute("href"), el.getAttribute("src"), el.getAttribute("poster"), el.getAttribute("action"), el.getAttribute("data-src"), el.getAttribute("data-href"), el.getAttribute("content")]) {
+    for (const value of URL_VALUES.map((name) => el.getAttribute(name))) {
       if (!value || value.startsWith("#") || /^(mailto|tel|data|javascript):/i.test(value)) continue;
       try {
         const url = new URL(value.trim(), page.url);
-        if (origins.has(url.origin)) paths.add(pathKey(safeDecode(url.pathname)));
+        if (hosts.has(url.host.replace(/^www\./i, "").toLowerCase())) paths.add(addressKey(url.pathname));
       } catch { /* not an address */ }
     }
   }
@@ -69,33 +86,17 @@ function resolvedPaths(ctx, page) {
 function mentionProblems(ctx, pages, held) {
   for (const page of pages) {
     const resolved = resolvedPaths(ctx, page);
+    const text = ownText(ctx, page.html);
     for (const p of held) {
-      if (resolved.has(pathKey(p)) && !mentions(ownText(ctx, page.html), p)) ctx.fail("plan/held-page-leak", page.url, `The page links to held address ${p} with a relative or protocol-relative address. Render the link as plain text until it is live.`);
-    }
-    for (const p of held) {
-      if (mentions(ownText(ctx, page.html), p)) ctx.fail("plan/held-page-leak", page.url, `The page links or mentions held address ${p} (link, hreflang, schema or text). Render the link as plain text until it is live.`);
+      if (mentions(text, p)) ctx.fail("plan/held-page-leak", page.url, `The page links or mentions held address ${p} (link, hreflang, schema or text). Render the link as plain text until it is live.`);
+      else if (resolved.has(addressKey(p))) ctx.fail("plan/held-page-leak", page.url, `The page links to held address ${p} with a relative, protocol-relative or other-host address. Render the link as plain text until it is live.`);
     }
   }
 }
 
-const TEXT_FILE = /\.(html?|m?js|cjs|json|txt|xml|md|css|map|svg|webmanifest|rss|atom|csv)$|(^|\/)(_redirects|_headers)$/;
+const BINARY_EXT = /\.(png|jpe?g|gif|webp|avif|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp[34]|webm|mov|ogg|wav|wasm|pdf|zip|br|7z|rar|bin|psd)$/i;
 const SKIP_DIRS = new Set(["node_modules", ".git"]);
-
-function textFiles(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return SKIP_DIRS.has(entry.name) ? [] : textFiles(full);
-    return TEXT_FILE.test(entry.name) && statSync(full).size < 20_000_000 ? [full] : [];
-  });
-}
-
-/** Whether text holds the held page's name as a whole phrase, ignoring case and runs of spaces. */
-export function namesIn(text, name) {
-  const phrase = escape(name.trim()).replace(/\s+/g, "\\s+");
-  return new RegExp(`(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`, "iu").test(text);
-}
-
-const isHtml = (rel) => /\.html?$/.test(rel);
+const MAX_FILE_BYTES = 50_000_000;
 
 function allFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -105,45 +106,116 @@ function allFiles(dir) {
   });
 }
 
-const slugOf = (p) => pathKey(p).split("/").filter(Boolean).at(-1) ?? "";
+/** Whether text holds the held page's name as a whole phrase, ignoring case and runs of spaces. */
+export function namesIn(text, name) {
+  const phrase = escape(name.trim()).replace(/\s+/g, "\\s+");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`, "iu").test(text);
+}
 
-// A file whose name carries a held slug, or that the held page declares (files), is public while the page is 404.
-// It stays when a live page uses it.
-function ownedFileProblems(ctx, dir, owners, pages) {
+// The text of a built file: read as text unless it is a known binary type or holds NUL bytes; .gz is unzipped first.
+// Returns { text } or { skipped: "binary" | "unreadable" }.
+function readBuilt(file, maxBytes) {
+  let size;
+  try {
+    size = statSync(file).size;
+  } catch (error) {
+    return { skipped: "unreadable", why: error.code ?? "can't be read" };
+  }
+  if (size > maxBytes) return { skipped: "unreadable", why: `larger than ${maxBytes} bytes` };
+  const gz = /\.gz$/i.test(file);
+  if (!gz && BINARY_EXT.test(file)) return { skipped: "binary" };
+  let bytes = readFileSync(file);
+  if (gz) {
+    try {
+      bytes = gunzipSync(bytes);
+    } catch {
+      return { skipped: "unreadable", why: "not valid gzip" };
+    }
+  }
+  return bytes.subarray(0, 8000).includes(0) ? { skipped: "binary" } : { text: bytes.toString("utf8") };
+}
+
+// Other sites' addresses (what is left of an absolute URL once this site's own origins are gone) say nothing about this site.
+const withoutExternalUrls = (text) => text.replace(/(?:https?:)?\/\/[^\s"'<>)]+/g, " ");
+
+const isHtml = (rel) => /\.html?$/i.test(rel);
+const tokenOf = (segments) => segments.map((s) => escape(s).replace(/[-_ ]/g, "[-_ ]")).join("[-_/ ]");
+
+// Words that name a held page in a file's name or contents: its full path as "es[-_/ ]about" (never "about" alone for a nested page),
+// and for a top-level page also the slug alone ("held-one").
+function ownersOf(held) {
+  return [...held].map((p) => {
+    const segments = addressKey(p).split("/").filter(Boolean);
+    const token = tokenOf(segments);
+    return { path: p, full: segments.length > 0 ? new RegExp(`(?<![a-z0-9])${token}(?![a-z0-9])`, "i") : null, alone: segments.length === 1 && segments[0].length >= 5 ? new RegExp(`(?<![a-z0-9_-])${token}(?![a-z0-9_-])`, "i") : null };
+  }).filter((o) => o.full && addressKey(o.path).replace(/\//g, "").length >= 4);
+}
+
+// A file that is a live page's own copy (about/index.md for the live /about/) belongs to that page.
+const pageCopyOf = (rel, pages, ctx) => {
+  const key = addressKey(`/${rel.replace(/(^|\/)index\.(html?|md)$/i, "$1").replace(/\.(html?|md)$/i, "")}`);
+  return pages.some((p) => addressKey(ctx.mapper.pathOf(p.url)) === key);
+};
+
+function ownedFileProblems(ctx, files, owners, pages) {
   const used = (rel) => pages.some((p) => p.html.includes(`/${rel}`) || p.html.includes(`"${rel}"`));
-  for (const full of allFiles(dir)) {
-    const rel = path.relative(dir, full).split(path.sep).join("/");
-    const hit = owners.find((o) => (o.file ? pathKey(`/${rel}`) === pathKey(o.file) : slugOf(o.path).length >= 4 && !isHtml(rel) && new RegExp(`(?<![a-z0-9])${escape(slugOf(o.path))}(?![a-z0-9])`, "i").test(rel)));
-    if (hit && !used(rel)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} belongs to held page ${hit.path} (its name carries the slug, or the plan lists it) and no live page uses it. Leave it out of the normal build.`);
+  for (const rel of files) {
+    if (pageCopyOf(rel, pages, ctx) || used(rel)) continue;
+    const hit = owners.find((o) => (o.file ? addressKey(`/${rel}`) === addressKey(o.file) : !isHtml(rel) && o.full.test(rel)));
+    if (hit) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} belongs to held page ${hit.path} (its name carries the page's path, or the plan lists it) and no live page uses it. Leave it out of the normal build.`);
   }
 }
 
-/** Every built file: text files for addresses and names (scripts, JSON, search index, service worker, sitemaps, _redirects), and every file by its name. */
-function builtFileProblems(ctx, built, held, release) {
-  const { dir, pages } = built;
-  if (!dir) return ctx.fail("plan/held-dist-missing", "dist", "Held pages exist, but no build folder was given, so no built file was checked. Pass dist to runAudit (or --dist <folder> to site-kit audit).");
-  if (!existsSync(dir)) return ctx.fail("plan/held-dist-missing", dir, `Held pages exist, but the build folder ${dir} isn't there, so no built file was checked. Pass --dist <folder> (the folder the audited build was written to).`);
+function contentProblems(ctx, built, held, release) {
+  const owners = ownersOf(held);
   const names = heldNames(release);
-  for (const file of textFiles(dir)) {
-    const text = readFileSync(file, "utf8");
-    const rel = path.relative(dir, file).split(path.sep).join("/");
-    for (const p of held) if (mentions(ownText(ctx, text), p)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} holds the address of held page ${p} (script, data, redirect, search index, service worker or sitemap). Leave it out of the normal build.`);
+  const skipped = { binary: 0 };
+  for (const rel of built.files) {
+    const read = readBuilt(path.join(built.dir, rel), ctx.maxFileBytes);
+    if (read.skipped === "binary") skipped.binary += 1;
+    if (read.skipped === "unreadable") ctx.fail("plan/held-file-unread", rel, `Built file ${rel} wasn't read (${read.why}), so it wasn't checked for held pages. Raise maxFileBytes or leave the file out of the build.`);
+    if (read.text === undefined) continue;
+    const text = ownText(ctx, read.text);
+    for (const p of held) if (mentions(text, p)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} holds the address of held page ${p} (script, data, redirect, search index, service worker or sitemap). Leave it out of the normal build.`);
     if (isHtml(rel)) continue;
+    for (const o of owners.filter((x) => x.alone)) if (o.alone.test(withoutExternalUrls(text)) && !mentions(text, o.path)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} holds the slug of held page ${o.path} (a search index or data file). Leave it out of the normal build.`);
     for (const { path: p, name } of names) if (namesIn(text, name)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} names held page ${p} ("${name}"). A count or claim must come from the live list.`);
   }
-  const owners = [...held].map((p) => ({ path: p })).concat(heldFiles(release).map((f) => ({ path: f.path, file: f.file })));
-  ownedFileProblems(ctx, dir, owners, pages);
+  if (skipped.binary > 0) ctx.notes.push(`${skipped.binary} binary file(s) not read for addresses (their names were checked).`);
 }
 
-// Where a held page's name is a leak: a heading, the title, a meta tag, JSON-LD, menus and footers, and a bare list item,
-// card or link (the element's text is little more than the name). Naming a tool inside a sentence before it is live is normal.
+// The built folder must hold what was crawled: an empty or wrong folder reads nothing, and "nothing found" would be a pass.
+function distProblems(ctx, built) {
+  const have = new Set(built.files.map((f) => addressKey(`/${f}`)));
+  const expected = built.pages.map((p) => addressKey(ctx.mapper.pathOf(p.url)));
+  const missing = expected.filter((k) => !(have.has(k === "/" ? "/index.html" : `${k}/index.html`) || have.has(`${k}.html`)));
+  if (expected.length > 0 && (missing.includes("/") || missing.length * 2 > expected.length)) {
+    ctx.fail("plan/held-dist-wrong", built.dir, `${built.dir} doesn't hold the pages the audit crawled (${missing.length} of ${expected.length} have no HTML file there, e.g. ${missing.slice(0, 3).join(", ")}). Pass the folder this build was written to: --dist <folder>.`);
+    return false;
+  }
+  return true;
+}
+
+function builtFileProblems(ctx, built, held, release) {
+  if (!existsSync(built.dir)) return ctx.fail("plan/held-dist-missing", built.dir, `Held pages exist, but the build folder ${built.dir} isn't there, so no built file was checked. Pass --dist <folder> (the folder the audited build was written to).`);
+  built.files = allFiles(built.dir).map((f) => path.relative(built.dir, f).split(path.sep).join("/"));
+  if (!distProblems(ctx, built)) return undefined;
+  contentProblems(ctx, built, held, release);
+  ownedFileProblems(ctx, built.files, [...ownersOf(held), ...heldFiles(release).map((f) => ({ path: f.path, file: f.file }))], built.pages);
+  return undefined;
+}
+
+// Where a held page's name is a leak: a heading, the title, a meta tag, JSON-LD, menus and footers, an attribute (alt, aria-label, title),
+// and a bare list item, card or link (the element's text is little more than the name). Naming a tool inside a sentence before it is live is normal.
 const ALWAYS = "title, meta[content], script[type='application/ld+json'], h1, h2, h3, h4, h5, h6, nav, header, footer, aside";
 const BARE = "li, dd, dt, td, th, a, button, summary, figcaption, option, label";
+const ATTRS = ["alt", "aria-label", "title"];
 const BARE_MAX_WORDS = 4;
 
 function nameLeak(page, name) {
   const textOf = (el) => el.getAttribute?.("content") ?? el.textContent;
   if (page.root.querySelectorAll(ALWAYS).some((el) => namesIn(textOf(el), name))) return "a heading, title, meta tag, JSON-LD, menu or footer";
+  if (page.root.querySelectorAll("[alt], [aria-label], [title]").some((el) => ATTRS.some((a) => namesIn(el.getAttribute(a) ?? "", name)))) return "an alt, aria-label or title attribute";
   const extra = (el) => el.textContent.replace(new RegExp(escape(name.trim()).replace(/\s+/g, "\\s+"), "giu"), " ").split(/\s+/).filter(Boolean).length;
   const bare = page.root.querySelectorAll(BARE).find((el) => namesIn(el.textContent, name) && extra(el) < BARE_MAX_WORDS);
   return bare ? "a bare list item, card or link" : null;
@@ -160,9 +232,9 @@ function nameProblems(ctx, pages, names) {
 
 /** A page of a live later release is published on its release's liveOn, not on the day it was built. */
 function publishedProblems(ctx, pages, release) {
-  const dates = releaseDates(release);
+  const dates = new Map(Object.entries(releaseDates(release)).map(([p, d]) => [addressKey(p), d]));
   for (const page of pages) {
-    const liveOn = dates[ctx.mapper.pathOf(page.url)];
+    const liveOn = dates.get(addressKey(ctx.mapper.pathOf(page.url)));
     if (!liveOn) continue;
     for (const block of jsonLd(page.root)) {
       if (!block.ok) continue;
@@ -175,13 +247,13 @@ function publishedProblems(ctx, pages, release) {
 
 /** Normal build. options: { dist: folder of the built files, release: the release plan }. */
 export async function checkHeldLeaks(ctx, pages, held, options = {}) {
-  const names = heldNames(options.release);
   if (options.release) publishedProblems(ctx, pages, options.release);
   if (held.size === 0) return;
+  if (pages.length === 0) return ctx.fail("plan/held-page-leak", ctx.base, "No page was crawled, so nothing was checked for held pages. Is the server up, and does the sitemap list pages?");
   await servedProblems(ctx, [...held]);
   await listingProblems(ctx, [...held]);
   mentionProblems(ctx, pages, [...held]);
-  nameProblems(ctx, pages, names);
+  nameProblems(ctx, pages, heldNames(options.release));
   builtFileProblems(ctx, { dir: options.dist, pages }, held, options.release);
 }
 
@@ -193,17 +265,17 @@ export const heldSeeds = (ctx, held) => [...held].map((p) => new URL(p, ctx.base
  * indexable for every other check, and as in the sitemap (the real sitemap was just proven not to hold it).
  */
 export function prepareHeldPages(ctx, pages, held) {
-  const byPath = new Map(pages.map((p) => [pathKey(ctx.mapper.pathOf(p.url)), p]));
-  const sitemapPaths = new Set([...ctx.sitemapSet].map((u) => pathKey(ctx.mapper.pathOf(u))));
+  const byPath = new Map(pages.map((p) => [addressKey(ctx.mapper.pathOf(p.url)), p]));
+  const sitemapPaths = new Set([...ctx.sitemapSet].map((u) => addressKey(ctx.mapper.pathOf(u))));
   for (const p of held) {
-    const page = byPath.get(pathKey(p));
+    const page = byPath.get(addressKey(p));
     if (!page) {
       ctx.fail("plan/held-page-missing", p, `Held page ${p} isn't in this build. The second build (SITE_KIT_HELD=include) must contain every held page.`);
       continue;
     }
     const robots = robotsMeta(page);
     if (!(robots?.getAttribute("content") ?? "").includes("noindex")) ctx.fail("plan/held-page-indexable", page.url, `Held page ${p} isn't noindex in the second build.`);
-    if (sitemapPaths.has(pathKey(p))) ctx.fail("plan/held-page-indexable", page.url, `Held page ${p} is in the sitemap.`);
+    if (sitemapPaths.has(addressKey(p))) ctx.fail("plan/held-page-indexable", page.url, `Held page ${p} is in the sitemap.`);
     robots?.setAttribute("content", "index, follow");
     page.isHeld = true;
     ctx.sitemapSet.add(page.url);
@@ -216,7 +288,7 @@ const inSentence = (a) => {
 };
 
 function proseLinksTo(ctx, page) {
-  return new Set(page.main.querySelectorAll("a[href]").filter(inSentence).map((a) => a.getAttribute("href") ?? "").filter((h) => h && !h.startsWith("#") && ctx.mapper.isInternal(h)).map((h) => pathKey(ctx.mapper.pathOf(ctx.mapper.toLocal(h)))));
+  return new Set(page.main.querySelectorAll("a[href]").filter(inSentence).map((a) => a.getAttribute("href") ?? "").filter((h) => h && !h.startsWith("#") && ctx.mapper.isInternal(h)).map((h) => addressKey(ctx.mapper.pathOf(ctx.mapper.toLocal(h)))));
 }
 
 /**
@@ -225,13 +297,13 @@ function proseLinksTo(ctx, page) {
  */
 export function checkHeldOrphans(ctx, pages, release, held) {
   const releaseOf = new Map();
-  for (const p of release.pages ?? []) for (const path of [p.path, ...(p.translations ?? [])]) releaseOf.set(pathKey(path), p.release ?? 1);
-  const rel = (path) => releaseOf.get(pathKey(path)) ?? 1;
+  for (const p of release.pages ?? []) for (const path of [p.path, ...(p.translations ?? [])]) releaseOf.set(addressKey(path), p.release ?? 1);
+  const rel = (path) => releaseOf.get(addressKey(path)) ?? 1;
   // A translation is reached by its language link and hreflang, not by a sentence in another page.
-  const translations = new Set((release.pages ?? []).flatMap((p) => [...(p.translations ?? []), ...(p.translationOf ? [p.path] : [])]).map(pathKey));
-  const links = pages.map((page) => ({ path: pathKey(ctx.mapper.pathOf(page.url)), to: proseLinksTo(ctx, page) }));
-  for (const p of [...held].filter((h) => !translations.has(pathKey(h)))) {
-    const earlier = links.filter((l) => rel(l.path) < rel(p) && l.to.has(pathKey(p)));
+  const translations = new Set((release.pages ?? []).flatMap((p) => [...(p.translations ?? []), ...(p.translationOf ? [p.path] : [])]).map(addressKey));
+  const links = pages.map((page) => ({ path: addressKey(ctx.mapper.pathOf(page.url)), to: proseLinksTo(ctx, page) }));
+  for (const p of [...held].filter((h) => !translations.has(addressKey(h)))) {
+    const earlier = links.filter((l) => rel(l.path) < rel(p) && l.to.has(addressKey(p)));
     if (earlier.length === 0) ctx.fail("plan/held-page-orphan", p, `Held page ${p} (release ${rel(p)}) has no link inside a sentence from a page of an earlier release. It would go live as an orphan: link to it from a page that is live before it.`);
   }
 }

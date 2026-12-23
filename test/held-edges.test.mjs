@@ -97,13 +97,13 @@ describe("a leak check that can't look at the build says so", () => {
   const plan = { releases: [{ n: 1, liveOn: "2026-12-22" }], pages: [{ path: "/", release: 1 }, { path: "/held/", release: 2, names: ["Held tool"] }] };
 
   it("fails when held pages exist and the dist folder isn't there", async () => {
-    const root = project({ "docs/releases.json": plan });
+    const root = project({ "docs/releases.json": plan, "src/lib/seo/held.json": "{}" });
     const { problems } = await runAudit(base, { root, dist: path.join(root, "nowhere") });
     expect(problems.filter((p) => p.rule === "plan/held-dist-missing")).toHaveLength(1);
   });
 
   it("does not ask for a dist when nothing is held", async () => {
-    const root = project({ "docs/releases.json": { ...plan, releases: [...plan.releases, { n: 2, liveOn: "2026-12-22" }] } });
+    const root = project({ "docs/releases.json": { ...plan, releases: [...plan.releases, { n: 2, liveOn: "2026-12-22" }] }, "src/lib/seo/held.json": "{}" });
     const { problems } = await runAudit(base, { root, dist: path.join(root, "nowhere") });
     expect(problems.filter((p) => p.rule === "plan/held-dist-missing")).toEqual([]);
   });

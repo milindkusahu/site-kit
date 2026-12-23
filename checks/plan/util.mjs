@@ -1,10 +1,30 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+export const HELD_FILE = "src/lib/seo/held.json";
+export const RELEASES_FILE = "docs/releases.json";
+
+/** A site has adopted held pages when it has src/lib/seo/held.json. Until then every check behaves as it did before 3.5.0. */
+export const isAdopted = (root) => existsSync(path.join(root, HELD_FILE));
+
+/**
+ * One key per address, for every comparison of paths in the held-pages code: no query or hash, percent-decoded,
+ * one leading slash, no trailing slash. "/old-live", "/old-live/" and "/%C3%BC" and "/ü/" are each one address.
+ */
+export function addressKey(value) {
+  let text = String(value).split(/[?#]/)[0] ?? "";
+  try {
+    text = decodeURI(text);
+  } catch { /* keep it as written */ }
+  text = `/${text.replace(/^\/+/, "")}`.replace(/\/{2,}/g, "/");
+  return text.length > 1 ? text.replace(/\/+$/, "") : text;
+}
+
 export function createContext(root) {
   const problems = [];
   return {
     root,
+    adopted: isAdopted(root),
     problems,
     fail: (stage, file, message) => problems.push({ stage, file, message }),
     file: (rel) => path.join(root, rel),

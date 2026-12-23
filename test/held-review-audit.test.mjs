@@ -27,12 +27,14 @@ const run = async (options, plan = PLAN) => {
   const root = mkdtempSync(path.join(os.tmpdir(), "review-"));
   mkdirSync(path.join(root, "docs"), { recursive: true });
   writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(plan));
+  mkdirSync(path.join(root, "src", "lib", "seo"), { recursive: true });
+  writeFileSync(path.join(root, "src", "lib", "seo", "held.json"), '{ "held": [] }');
   return (await runAudit(base, { root, ...options })).problems;
 };
 const leaks = (problems) => problems.filter((p) => p.rule === "plan/held-page-leak");
 const dist = (files) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "dist-"));
-  for (const [rel, body] of Object.entries(files)) {
+  for (const [rel, body] of Object.entries({ "index.html": "x", "dir/index.html": "x", "live/index.html": "x", ...files })) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), body);
   }

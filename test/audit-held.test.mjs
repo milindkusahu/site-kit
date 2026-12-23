@@ -17,6 +17,8 @@ const rulesFor = async (options, release, briefs = []) => {
   const root = mkdtempSync(path.join(os.tmpdir(), "audit-held-"));
   mkdirSync(path.join(root, "docs"), { recursive: true });
   writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(release));
+  mkdirSync(path.join(root, "src", "lib", "seo"), { recursive: true });
+  writeFileSync(path.join(root, "src", "lib", "seo", "held.json"), '{ "held": [] }');
   mkdirSync(path.join(root, "docs", "briefs"), { recursive: true });
   for (const [i, b] of briefs.entries()) writeFileSync(path.join(root, "docs", "briefs", `b${i}.json`), JSON.stringify(b));
   const { problems } = await runAudit(base, { root, ...options });
@@ -155,7 +157,7 @@ describe("every built text file, names, and dates", () => {
   };
   const dist = (files) => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "dist-"));
-    for (const [rel, body] of Object.entries(files)) {
+    for (const [rel, body] of Object.entries({ "index.html": "x", "live/index.html": "x", ...files })) {
       mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       writeFileSync(path.join(dir, rel), body);
     }

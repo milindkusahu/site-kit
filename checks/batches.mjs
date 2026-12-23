@@ -1,13 +1,18 @@
 // site-kit batches: for every later release in turn, build the site as it will be on that day and check it, so a
 // hard-coded page count or a wrong order shows up while someone is there. Per batch: build, audit, unit tests.
 // Browser tests stay for the batch that ships next.
+//
+// Every state is built in a temporary copy of the project, never in the project: its dist, its held.json and its plan
+// are not touched, so nothing that stops the run (Ctrl+C, a kill, a crash) can leave a simulated build or an invented date behind.
+// One run at a time per project, through a lock that a dead run doesn't hold.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { createHash } from "node:crypto";
+import { cpSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, realpathSync, writeFileSync } from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { runAudit } from "./audit/index.mjs";
-import { HELD_FILE, readReleasePlan, writeHeldFile } from "./plan/held-files.mjs";
+import { readReleasePlan, writeHeldFile } from "./plan/held-files.mjs";
 import { heldPaths } from "./plan/held.mjs";
 import { arr, isDate } from "./plan/util.mjs";
 
@@ -17,26 +22,62 @@ const addDays = (date, days) => {
   return d.toISOString().slice(0, 10);
 };
 
-/** The states the site passes through: one per release that isn't live yet, with it and every release before it live. */
+/**
+ * The states the site passes through: one per release that isn't live yet, with it and every release before it live,
+ * and every release that is really live staying live. A site whose release 1 isn't live yet is checked as if it went live today.
+ */
 export function batchStates(plan) {
   const every = Number.isInteger(plan?.releaseEvery) ? plan.releaseEvery : 7;
-  const live = arr(plan?.releases).filter((r) => isDate(r.liveOn));
-  const first = live.find((r) => r.n === 1);
-  if (!first) return [];
-  const real = new Map(live.map((r) => [r.n, r.liveOn]));
-  const pending = [...new Set(arr(plan.pages).map((p) => p.release).filter((n) => Number.isInteger(n) && n > 1 && !real.has(n)))].sort((a, b) => a - b);
+  const real = new Map(arr(plan?.releases).filter((r) => isDate(r.liveOn)).map((r) => [r.n, r.liveOn]));
+  const pending = [...new Set(arr(plan?.pages).map((p) => p.release).filter((n) => Number.isInteger(n) && n > 1 && !real.has(n)))].sort((a, b) => a - b);
+  const first = real.get(1) ?? new Date().toISOString().slice(0, 10);
   return pending.map((n) => {
-    // Release n goes live, with each release before it that isn't live yet; the real live ones (even later ones) stay live.
-    const liveOn = new Map(real);
-    for (let m = 2; m <= n; m += 1) if (!liveOn.has(m)) liveOn.set(m, addDays(liveOn.get(m - 1) ?? first.liveOn, every));
+    const liveOn = new Map(real).set(1, first);
+    for (let m = 2; m <= n; m += 1) if (!liveOn.has(m)) liveOn.set(m, addDays(liveOn.get(m - 1) ?? first, every));
     const state = { ...plan, releases: [...liveOn].sort((a, b) => a[0] - b[0]).map(([k, v]) => ({ n: k, liveOn: v })) };
     return { n, plan: state, held: [...heldPaths(state)].sort() };
   });
 }
 
-const stop = (server) => {
-  try { process.kill(-server.pid); } catch { /* already gone */ }
+// ---- processes -------------------------------------------------------------------------------------------------
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 };
+
+/** Stops a started command and everything it started: a process group on POSIX, taskkill /T on Windows. */
+function stopTree(child) {
+  if (child.pid === undefined) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  else {
+    try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ }
+  }
+}
+
+function start(command, { cwd, env }) {
+  return spawn(command, { cwd, env, shell: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+}
+
+/** Runs a command to its end. Resolves { status, tail } and never rejects. */
+function exec(command, { cwd, env }, run) {
+  return new Promise((resolve) => {
+    const child = start(command, { cwd, env });
+    run.children.add(child);
+    let tail = "";
+    const keep = (chunk) => { tail = (tail + chunk).slice(-1500); };
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
+    child.on("close", (status) => {
+      run.children.delete(child);
+      resolve({ status, tail: tail.trim().split("\n").slice(-6).join(" | ") });
+    });
+  });
+}
 
 const freePort = () => new Promise((resolve) => {
   const server = net.createServer();
@@ -57,12 +98,42 @@ async function waitFor(base, child, seconds) {
   throw new Error(`the serve command didn't answer at ${base} in ${seconds} s`);
 }
 
-function shell(command, root, planFile) {
-  const run = spawnSync(command, { cwd: root, shell: true, encoding: "utf8", env: { ...process.env, SITE_KIT_HELD: "", SITE_KIT_RELEASE_PLAN: planFile } });
-  return run.status === 0 ? null : `${command} exited ${run.status}: ${(run.stderr || run.stdout).trim().split("\n").slice(-6).join(" | ")}`;
+// ---- one run at a time ------------------------------------------------------------------------------------------
+
+function lockFile(root) {
+  return path.join(os.tmpdir(), `site-kit-batches-${createHash("sha1").update(path.resolve(root)).digest("hex").slice(0, 12)}.lock`);
 }
 
-// The simulated plan goes in a file the build reads (SITE_KIT_RELEASE_PLAN), named so the reader knows its kind.
+/** Takes the project's lock. A lock whose run is dead (a kill, a crash) is taken over; a live one is an error. */
+function takeLock(root) {
+  const file = lockFile(root);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: "wx" });
+      return file;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      const pid = Number(readFileSync(file, "utf8"));
+      if (alive(pid) && pid !== process.pid) throw new Error(`Another site-kit batches run (pid ${pid}) is working on this project. Wait for it to end; if it is gone, delete ${file}.`);
+      rmSync(file, { force: true });
+    }
+  }
+  throw new Error(`Couldn't take the lock ${file}.`);
+}
+
+// ---- the copy ---------------------------------------------------------------------------------------------------
+
+// What a copy leaves out: build output, caches and things as big as the world (a Rust target folder). node_modules is linked, not copied.
+const LEAVE_OUT = new Set(["node_modules", "dist", "dist-held", ".git", "target", "coverage", "test-results", ".next", ".astro", ".wrangler", ".turbo", ".cache", ".vercel"]);
+
+function copyProject(root, to) {
+  const top = (src) => path.relative(root, src).split(path.sep)[0];
+  cpSync(root, to, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (src) => src === root || !LEAVE_OUT.has(top(src)) });
+  if (existsSync(path.join(root, "node_modules"))) symlinkSync(realpathSync(path.join(root, "node_modules")), path.join(to, "node_modules"), "junction");
+}
+
+// ---- a state ----------------------------------------------------------------------------------------------------
+
 function writePlanFile(tmp, state) {
   const { source, liveAddresses: _live, ...data } = state.plan;
   const file = path.join(tmp, source === "silo" ? "silo.json" : "releases.json");
@@ -70,72 +141,78 @@ function writePlanFile(tmp, state) {
   return file;
 }
 
-async function checkState(root, state, options) {
-  const problems = [];
-  const planFile = writePlanFile(options.tmp, state);
-  process.env["SITE_KIT_RELEASE_PLAN"] = planFile;
-  writeHeldFile(root, state.plan);
-  const built = shell(options.build, root, planFile);
-  if (built) return [{ rule: "batches/build", url: `release ${state.n}`, message: built }];
+const problem = (rule, n, message) => [{ rule, url: `release ${n}`, message }];
+
+async function auditServed(ctx, state) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const server = spawn(options.serve.replaceAll("{port}", String(port)), { cwd: root, shell: true, stdio: "ignore", detached: true, env: { ...process.env, SITE_KIT_RELEASE_PLAN: planFile } });
-  options.servers.add(server);
+  const server = start(ctx.options.serve.replaceAll("{port}", String(port)), { cwd: ctx.dir, env: ctx.env });
+  ctx.run.children.add(server);
   try {
-    await waitFor(base, server, options.waitSeconds ?? 60);
-    const audit = await runAudit(base, { root, releasePlan: state.plan, dist: path.join(root, options.dist ?? "dist") });
-    problems.push(...audit.problems.map((p) => ({ ...p, message: `[release ${state.n}] ${p.message}` })));
+    await waitFor(base, server, ctx.options.waitSeconds ?? 60);
+    const audit = await runAudit(base, { root: ctx.dir, releasePlan: state.plan, dist: path.join(ctx.dir, ctx.options.dist ?? "dist") });
+    return audit.problems.map((p) => ({ ...p, message: `[release ${state.n}] ${p.message}` }));
   } finally {
-    stop(server);
-    options.servers.delete(server);
+    stopTree(server);
+    ctx.run.children.delete(server);
   }
-  const tested = options.test ? shell(options.test, root, planFile) : null;
-  if (tested) problems.push({ rule: "batches/test", url: `release ${state.n}`, message: tested });
-  return problems;
 }
 
-const moveAside = (dist) => `${dist}.pre-batches`;
+async function checkState(ctx, state) {
+  rmSync(path.join(ctx.dir, ctx.options.dist ?? "dist"), { recursive: true, force: true });
+  writeHeldFile(ctx.dir, state.plan, { shrink: false });
+  const built = await exec(ctx.options.build, { cwd: ctx.dir, env: ctx.env }, ctx.run);
+  if (built.status !== 0) return problem("batches/build", state.n, `${ctx.options.build} exited ${built.status}: ${built.tail}`);
+  const problems = await auditServed(ctx, state);
+  if (!ctx.options.test) return problems;
+  const tested = await exec(ctx.options.test, { cwd: ctx.dir, env: ctx.env }, ctx.run);
+  return tested.status === 0 ? problems : [...problems, ...problem("batches/test", state.n, `${ctx.options.test} exited ${tested.status}: ${tested.tail}`)];
+}
 
-/** options: { build, serve ("... {port}"), test?, dist?, only?, waitSeconds? }. Afterwards held.json and dist are as they were, also after a failure or Ctrl+C. */
+// ---- the run ----------------------------------------------------------------------------------------------------
+
+/**
+ * options: { build, serve ("... {port}"), test?, dist?, only?, waitSeconds? }. The project itself is read, never written.
+ * Whatever stops the run, the temporary copy is removed, the server and builds it started are killed and the lock is released
+ * (SIGKILL can't be caught: it leaves the temp folder and possibly the server behind, but never the project in a bad state).
+ */
 export async function runBatches(root, options) {
-  const plan = readReleasePlan(root);
+  const plan = readReleasePlan(root, { file: undefined });
+  if (!plan) throw new Error("There is no release plan (docs/silo.json or docs/releases.json), so there are no later releases to check.");
   const states = batchStates(plan).filter((s) => options.only === undefined || s.n === options.only);
   if (options.only !== undefined && states.length === 0) throw new Error(`Release ${options.only} isn't waiting (no page of it has a release with no liveOn).`);
-  const file = path.join(root, HELD_FILE);
-  const dist = path.join(root, options.dist ?? "dist");
-  const before = existsSync(file) ? readFileSync(file, "utf8") : null;
+  const lock = takeLock(root);
   const tmp = mkdtempSync(path.join(os.tmpdir(), "site-kit-batches-"));
-  const servers = new Set();
-  const envBefore = process.env["SITE_KIT_RELEASE_PLAN"];
-  if (existsSync(dist)) renameSync(dist, moveAside(dist));
-  const restore = () => {
-    for (const server of servers) stop(server);
-    rmSync(dist, { recursive: true, force: true });
-    if (existsSync(moveAside(dist))) renameSync(moveAside(dist), dist);
-    if (before === null) rmSync(file, { force: true });
-    else {
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, before);
-    }
+  const run = { children: new Set() };
+  const cleanup = () => {
+    for (const child of run.children) stopTree(child);
     rmSync(tmp, { recursive: true, force: true });
-    if (envBefore === undefined) delete process.env["SITE_KIT_RELEASE_PLAN"];
-    else process.env["SITE_KIT_RELEASE_PLAN"] = envBefore;
+    rmSync(lock, { force: true });
   };
-  const interrupted = (signal) => () => {
-    restore();
-    process.exit(signal === "SIGINT" ? 130 : 143);
+  const onSignal = (signal, code) => () => {
+    cleanup();
+    setTimeout(() => process.exit(code), 300);
+    process.removeListener(signal, handlers[signal]);
   };
-  const onInt = interrupted("SIGINT");
-  const onTerm = interrupted("SIGTERM");
-  process.once("SIGINT", onInt);
-  process.once("SIGTERM", onTerm);
-  const results = [];
+  const handlers = { SIGINT: onSignal("SIGINT", 130), SIGTERM: onSignal("SIGTERM", 143), SIGHUP: onSignal("SIGHUP", 129) };
+  for (const [signal, handler] of Object.entries(handlers)) process.on(signal, handler);
+  process.on("exit", cleanup);
   try {
-    for (const state of states) results.push({ n: state.n, held: state.held.length, problems: await checkState(root, state, { ...options, tmp, servers }) });
+    return await checkStates({ root, tmp, run, options }, states);
   } finally {
-    process.off("SIGINT", onInt);
-    process.off("SIGTERM", onTerm);
-    restore();
+    for (const [signal, handler] of Object.entries(handlers)) process.removeListener(signal, handler);
+    process.removeListener("exit", cleanup);
+    cleanup();
+  }
+}
+
+async function checkStates({ root, tmp, run, options }, states) {
+  const dir = path.join(tmp, "project");
+  if (states.length > 0) copyProject(root, dir);
+  const results = [];
+  for (const state of states) {
+    const env = { ...process.env, SITE_KIT_HELD: "", SITE_KIT_BATCHES: "1", SITE_KIT_RELEASE_PLAN: writePlanFile(tmp, state) };
+    results.push({ n: state.n, held: state.held.length, problems: await checkState({ dir, env, run, options }, state) });
   }
   return results;
 }

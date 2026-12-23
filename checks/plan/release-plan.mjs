@@ -3,7 +3,9 @@
 import { checkHomeFirst, checkNames, checkParentOrder, checkReleaseSize, checkReleases, checkTranslationOrder } from "./macro.mjs";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { arr } from "./util.mjs";
+import { HELD_FILE, addressKey, arr } from "./util.mjs";
+import { readReleasePlan } from "./held-files.mjs";
+import { lockAddresses } from "./held.mjs";
 
 const FILE = "docs/releases.json";
 const isPath = (p) => typeof p === "string" && /^\/([^\s?#]*\/)?$/.test(p);
@@ -27,22 +29,64 @@ export function checkReleasePlan(ctx, plan) {
   checkHomeFirst(ctx, arr(plan.pages), FILE);
 }
 
-/** Runs for a site that has docs/releases.json. docs/silo.json, when it exists, is the release plan instead. */
-export function checkReleaseFile(ctx) {
-  const plan = ctx.json(FILE);
-  if (!plan) return;
-  if (ctx.exists("docs/silo.json")) return ctx.fail("releases", FILE, "docs/silo.json is this site's release plan (pages' release, releases). Delete docs/releases.json.");
-  checkReleasePlan(ctx, plan);
-  return undefined;
+const KEYS = {
+  plan: new Set(["releaseEvery", "releases", "pages", "liveFrom", "source", "liveAddresses"]),
+  page: new Set(["path", "release", "translations", "names", "files", "translationOf", "parent"]),
+  entry: new Set(["n", "liveOn"]),
+};
+
+// docs/releases.json is strict: a misspelt key ("release" for "releases", "realease" for "release") would publish everything.
+function checkShape(ctx, plan) {
+  for (const key of Object.keys(plan)) if (!KEYS.plan.has(key)) ctx.fail("releases", FILE, `unknown key "${key}" (allowed: releaseEvery, releases, pages, liveFrom).`);
+  for (const page of arr(plan.pages)) for (const key of Object.keys(page)) if (!KEYS.page.has(key)) ctx.fail("releases", FILE, `Page ${page.path}: unknown key "${key}" (allowed: ${[...KEYS.page].join(", ")}).`);
+  for (const entry of arr(plan.releases)) for (const key of Object.keys(entry)) if (!KEYS.entry.has(key)) ctx.fail("releases", FILE, `A releases entry has the unknown key "${key}" (allowed: n, liveOn).`);
+}
+
+// An unreadable release plan or liveFrom list is a problem of the plan, not a crash of the check.
+function readPlan(ctx) {
+  try {
+    return readReleasePlan(ctx.root);
+  } catch (error) {
+    ctx.fail("releases", "docs", error instanceof Error ? error.message : String(error));
+    return null;
+  }
+}
+
+/**
+ * Everything that must hold for the release plan once a site has docs/releases.json or src/lib/seo/held.json. It fails closed: no plan,
+ * two plans, no `releases` or a misspelt key would otherwise publish every held page with every check green. Returns the plan, or null.
+ */
+export function checkAdoptedPlan(ctx) {
+  const both = ctx.exists("docs/silo.json") && ctx.exists(FILE);
+  if (both) ctx.fail("releases", FILE, "docs/silo.json and docs/releases.json both exist. silo.json is the release plan: delete docs/releases.json (or move its pages into the silo).");
+  if (!ctx.adopted && !ctx.exists(FILE)) return null;
+  const plan = readPlan(ctx);
+  if (!plan) {
+    if (ctx.adopted) ctx.fail("releases", HELD_FILE, "The site has src/lib/seo/held.json but no release plan (docs/silo.json or docs/releases.json), so what is held can't be known. Restore the plan.");
+    return null;
+  }
+  const file = plan.source === "silo" ? "docs/silo.json" : FILE;
+  if (!Array.isArray(plan.releases)) ctx.fail("releases", file, "releases is required: an array of { n, liveOn }, [] while only release 1 is waiting. Without it nothing is held.");
+  if (!Array.isArray(plan.pages) || plan.pages.length === 0) ctx.fail("releases", file, "pages is required: the list of the site's pages, each with its release. A plan with no pages holds nothing.");
+  if (plan.liveFrom !== undefined && !(Array.isArray(plan.liveFrom) && plan.liveFrom.every((f) => typeof f === "string"))) ctx.fail("releases", file, "liveFrom must be a list of files (\"liveFrom\": [\"docs/research/url-lock.json\"]).");
+  if (plan.source === "releases") {
+    checkShape(ctx, plan);
+    checkReleasePlan(ctx, plan);
+  }
+  checkLiveAddresses(ctx, plan, file);
+  return plan;
 }
 
 /** An address live before the plan (liveFrom) is release 1: a later release would hold a live page down. */
 export function checkLiveAddresses(ctx, plan, file) {
-  const live = new Set(arr(plan?.liveAddresses));
-  for (const f of arr(plan?.liveFrom)) if (!ctx.exists(f)) ctx.fail("releases", file, `liveFrom: ${f} doesn't exist.`);
+  const live = new Set(arr(plan?.liveAddresses).map(addressKey));
+  for (const f of arr(plan?.liveFrom)) {
+    if (!ctx.exists(f)) ctx.fail("releases", file, `liveFrom: ${f} doesn't exist.`);
+    else if (!(lockAddresses(ctx.json(f)).length > 0)) ctx.fail("releases", file, `liveFrom: ${f} names no address (expected keep, paths or otherClickedPaths), so it would protect nothing.`);
+  }
   for (const page of arr(plan?.pages)) {
     if (!Number.isInteger(page.release) || page.release < 2) continue;
-    for (const path of [page.path, ...arr(page.translations)]) if (live.has(path)) ctx.fail("releases", file, `${path} is in release ${page.release}, but it was live before (liveFrom). A live address is release 1 and is never held.`);
+    for (const path of [page.path, ...arr(page.translations)]) if (live.has(addressKey(path))) ctx.fail("releases", file, `${path} is in release ${page.release}, but it was live before (liveFrom). A live address is release 1 and is never held.`);
   }
 }
 

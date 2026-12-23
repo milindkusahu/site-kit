@@ -11,8 +11,17 @@ export function heldMode(env: Readonly<Record<string, string | undefined>>): Hel
 /** src/lib/seo/held.json, written by `site-kit held`. liveOn: the day each later-release page went live. */
 export type HeldFile = { readonly held: readonly string[]; readonly liveOn?: Readonly<Record<string, string>> };
 
-// A site without trailing slashes registers "/a", the plan says "/a/": both name one page.
-const keyOf = (path: string): string => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+// One key per address: "/a", "/a/" and an accented "/caf%C3%A9/" and "/café/" each name one page. (checks/plan/util.mjs addressKey is the same function.)
+function keyOf(value: string): string {
+  let text = value.split(/[?#]/)[0] ?? "";
+  try {
+    text = decodeURI(text);
+  } catch {
+    // keep it as written
+  }
+  text = `/${text.replace(/^\/+/, "")}`.replace(/\/{2,}/g, "/");
+  return text.length > 1 ? text.replace(/\/+$/, "") : text;
+}
 
 function withoutHeldAlternates(page: SitePage, held: ReadonlySet<string>): SitePage {
   if (!page.alternates) return page;

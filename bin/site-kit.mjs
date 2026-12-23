@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { distFor } from "./args.mjs";
 import { headerOptions, loadConfig } from "./config.mjs";
 
 const [command, ...rest] = process.argv.slice(2);
@@ -24,7 +25,7 @@ async function audit() {
     process.stderr.write("Usage: site-kit audit <base-url> [--launch] [--held]\n  --launch  also fail on placeholders, missing ads.txt and agent readiness (Content Signals, Link header; markdown on the live site)\n  --dist <folder>  the build output whose files are read for held pages (default dist, or dist-held with --held: the second build never goes in dist, so it can't be deployed by mistake)\n  --held    audit the second build (SITE_KIT_HELD=include), which must contain every held page as noindex\n");
     return 1;
   }
-  const { problems, pages } = await runAudit(base, { launch: rest.includes("--launch"), held: rest.includes("--held") ? "include" : undefined, dist: flagValue("--dist") ?? (rest.includes("--held") ? "dist-held" : "dist") });
+  const { problems, pages } = await runAudit(base, { launch: rest.includes("--launch"), held: rest.includes("--held") ? "include" : undefined, dist: distFor(rest) });
   mkdirSync("test-results", { recursive: true });
   writeFileSync("test-results/audit.json", JSON.stringify({ base, pages, problems }, null, 2));
   if (problems.length > 0) {
@@ -49,6 +50,19 @@ async function plan() {
 
 async function held() {
   const { writeHeldFile } = await kitModule("checks/plan/held-files.mjs");
+  const { createContext } = await kitModule("checks/plan/util.mjs");
+  const { checkAdoptedPlan } = await kitModule("checks/plan/release-plan.mjs");
+  const unknown = rest.filter((a) => a !== "--include");
+  if (unknown.length > 0) throw new Error(`Unknown option ${unknown[0]}. Usage: site-kit held [--include]`);
+  const include = rest.includes("--include");
+  const env = process.env["SITE_KIT_HELD"] === "include";
+  if (env && !include) throw new Error("SITE_KIT_HELD=include is set, so this is the build with held pages. Run `site-kit held --include` for it, or unset SITE_KIT_HELD for the normal build: a normal build must never publish held pages.");
+  if (include && !env) throw new Error("`site-kit held --include` is for the build with held pages. Run it with SITE_KIT_HELD=include.");
+  const ctx = createContext(process.cwd());
+  ctx.adopted = true;
+  ctx.simulated = Boolean(process.env["SITE_KIT_RELEASE_PLAN"]); // `site-kit batches` runs builds on invented dates
+  checkAdoptedPlan(ctx);
+  if (ctx.problems.length > 0) throw new Error(`The release plan can't be trusted:\n${ctx.problems.map((p) => `  ${p.file}  ${p.message}`).join("\n")}`);
   const list = writeHeldFile(process.cwd());
   process.stdout.write(`Held pages: ${list.length} written to src/lib/seo/held.json${list.length ? `: ${list.join(", ")}` : ""}.\n`);
   return 0;
@@ -60,8 +74,10 @@ async function releases() {
   const { RELEASES_FILE, readReleasePlan } = await kitModule("checks/plan/held-files.mjs");
   if (readReleasePlan(process.cwd())) throw new Error("The site already has a release plan (docs/silo.json or docs/releases.json).");
   const urls = await sitemapUrls(origin);
-  // The plan writes every path ending in a slash, whatever the site serves; held pages compare without it.
-  const paths = [...new Set(urls.map((u) => new URL(u).pathname).map((p) => (p.endsWith("/") ? p : `${p}/`)))].sort();
+  // Only this site's pages (the sitemap may list another host), written decoded and ending in a slash, whatever the site serves.
+  const host = (u) => new URL(u).host.replace(/^www\./i, "").toLowerCase();
+  const { addressKey } = await kitModule("checks/plan/util.mjs");
+  const paths = [...new Set(urls.filter((u) => host(u) === host(origin)).map((u) => `${addressKey(new URL(u).pathname)}/`.replace(/^\/\/$/, "/")))].sort();
   if (paths.length === 0) throw new Error(`${origin}/sitemap.xml lists no pages, so there is nothing to call release 1.`);
   const today = new Date().toISOString().slice(0, 10);
   const plan = { releaseEvery: 7, releases: [{ n: 1, liveOn: today }], pages: paths.map((p) => ({ path: p, release: 1 })) };

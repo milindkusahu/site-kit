@@ -1,24 +1,14 @@
 import { checkBriefs } from "./briefs.mjs";
 import { checkConsolidated, checkDesignDecisions, checkReferences } from "./design.mjs";
-import { heldFileProblem, readReleasePlan } from "./held-files.mjs";
+import { heldFileProblem } from "./held-files.mjs";
 import { checkMacroBriefs, checkMacroSilo } from "./macro.mjs";
-import { checkHeldBuild, checkLiveAddresses, checkRegistryUse, checkReleaseFile } from "./release-plan.mjs";
+import { checkAdoptedPlan, checkHeldBuild, checkRegistryUse } from "./release-plan.mjs";
 import { checkAiAnswers, checkCompetitors, checkInventory } from "./research.mjs";
 import { checkSilo } from "./silo.mjs";
 import { checkStrayResearch } from "./stray.mjs";
 import { createContext, tickedStages } from "./util.mjs";
 
 export const STAGES = ["research", "silo plan", "design references", "design directions", "design consolidated", "page briefs"];
-
-// An unreadable release plan or liveFrom list is a problem of the plan, not a crash of the check.
-function safeReleasePlan(ctx, root) {
-  try {
-    return readReleasePlan(root);
-  } catch (error) {
-    ctx.fail("releases", "docs", error instanceof Error ? error.message : String(error));
-    return null;
-  }
-}
 
 export function runPlanChecks(root) {
   const ctx = createContext(root);
@@ -31,11 +21,9 @@ export function runPlanChecks(root) {
   checkStrayResearch(ctx, inventory);
   const silo = checkSilo(ctx, on("silo plan"), inventory, competitors);
   checkMacroSilo(ctx, silo);
-  checkReleaseFile(ctx);
+  const release = checkAdoptedPlan(ctx);
   checkHeldBuild(ctx);
   checkRegistryUse(ctx);
-  const release = safeReleasePlan(ctx, root);
-  if (release) checkLiveAddresses(ctx, release, release.source === "silo" ? "docs/silo.json" : "docs/releases.json");
   const stale = release ? heldFileProblem(root) : null;
   if (stale) ctx.fail("held", "src/lib/seo/held.json", stale);
   checkReferences(ctx, on("design references"));

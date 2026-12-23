@@ -71,7 +71,7 @@ export function checkReleaseSize(ctx, pages, file = SILO) {
   const counts = new Map();
   for (const p of pages) if (Number.isInteger(p.release) && p.release > 1) counts.set(p.release, (counts.get(p.release) ?? 0) + 1 + arr(p.translations).length);
   for (const [n, count] of [...counts].sort((a, b) => a[0] - b[0])) {
-    if (count > RELEASE_CAP) ctx.fail("silo", file, `Release ${n} has ${count} pages (a page's translations count too). A later release ships up to ${RELEASE_CAP}: move the rest to the next release.`);
+    if (count > RELEASE_CAP) ctx.fail("silo", file, `Release ${n} has ${count} pages. A later release ships up to ${RELEASE_CAP} outer pages or template variants: move the rest to the next release.`);
   }
 }
 
@@ -96,10 +96,12 @@ export function checkTranslationOrder(ctx, pages, file = SILO) {
 
 export function checkReleases(ctx, silo, file = SILO) {
   if (silo.releaseEvery !== undefined && (!Number.isInteger(silo.releaseEvery) || silo.releaseEvery < 1)) ctx.fail("silo", file, "releaseEvery: whole days between releases (7 if left out).");
-  for (const r of arr(silo.releases)) if (!Number.isInteger(r.n) || !isDate(r.liveOn)) ctx.fail("silo", file, "Each releases entry needs n (the release number) and liveOn (YYYY-MM-DD). A release that isn't live yet has no entry.");
+  for (const r of arr(silo.releases)) if (!Number.isInteger(r.n) || !isDate(r.liveOn)) ctx.fail("silo", file, "Each releases entry needs n (the release number) and liveOn (YYYY-MM-DD).");
+  if (!ctx.adopted && file === SILO) return;
   const late = releaseOrderProblem(silo);
   if (late) ctx.fail("silo", file, late);
   // A liveOn is a day that has begun somewhere: the latest time zone (UTC+14) decides, so a date that is today in India never fails.
+  if (ctx.simulated) return;
   const today = new Date((ctx.now ?? Date.now()) + 14 * 3_600_000).toISOString().slice(0, 10);
   for (const r of arr(silo.releases)) if (isDate(r.liveOn) && r.liveOn > today) ctx.fail("silo", file, `Release ${r.n}: liveOn ${r.liveOn} is in the future. Set it on the day the release goes live (the publisher does).`);
 }
@@ -132,10 +134,12 @@ export function checkMacroSilo(ctx, silo) {
     checkPageRelease(ctx, silo, page);
   }
   checkCoreFirst(ctx, pages);
-  checkParentOrder(ctx, pages);
-  checkTranslationOrder(ctx, pages);
-  checkNames(ctx, pages);
-  checkHomeFirst(ctx, pages);
+  if (ctx.adopted) {
+    checkParentOrder(ctx, pages);
+    checkTranslationOrder(ctx, pages);
+    checkNames(ctx, pages);
+    checkHomeFirst(ctx, pages);
+  }
   if (isV2(silo)) checkReleaseSize(ctx, pages.filter((p) => CONTENT_TYPES.has(p.type)));
   checkReleases(ctx, silo);
   const byPath = new Map(pages.map((p) => [p.path, p]));
@@ -210,5 +214,19 @@ export function releaseOrderProblem(silo) {
     due.setUTCDate(due.getUTCDate() + every);
     if (new Date(`${r.liveOn}T00:00:00Z`) < due) return `Release ${r.n} can't be live before ${due.toISOString().slice(0, 10)} (${every} days after release ${r.n - 1} went live on ${previous.liveOn}).`;
   }
+  return null;
+}
+
+// Until a site has src/lib/seo/held.json, the audit keeps the rule it always had: a page of release n > 1 may be built only once
+// release n-1 has been live for releaseEvery days (7 by default). Returns a message, or null when the page may be built.
+export function releaseTooEarly(silo, path, today = new Date()) {
+  const page = arr(silo?.pages).find((p) => p.path === path);
+  if (!page || !Number.isInteger(page.release) || page.release < 2 || !Array.isArray(silo.releases)) return null;
+  const every = Number.isInteger(silo.releaseEvery) ? silo.releaseEvery : 7;
+  const previous = silo.releases.find((r) => r.n === page.release - 1);
+  if (!previous || !isDate(previous.liveOn)) return `Release ${page.release} page, but release ${page.release - 1} isn't live yet (no liveOn in docs/silo.json releases).`;
+  const due = new Date(`${previous.liveOn}T00:00:00Z`);
+  due.setUTCDate(due.getUTCDate() + every);
+  if (today < due) return `Release ${page.release} page, due ${due.toISOString().slice(0, 10)} (${every} days after release ${page.release - 1} went live on ${previous.liveOn}).`;
   return null;
 }
