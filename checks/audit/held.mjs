@@ -24,7 +24,7 @@ function safeDecode(value) {
 export function mentions(text, heldPath) {
   const key = addressKey(heldPath);
   const spellings = new Set([key, encodeURI(key)]);
-  return [...spellings].some((spelling) => new RegExp(`(?<![\\w/.%-])${escape(spelling)}(?:/(?![\\w%-])|(?![\\w/.%-]))`, "i").test(text));
+  return [...spellings].some((spelling) => new RegExp(`(?<![\\w/.%-])${escape(spelling)}(?:/index\\.(?:html?|md)(?![\\w-])|\\.(?:html?|md)(?![\\w-])|/(?![\\w%-])|(?![\\w/.%-]))`, "i").test(text));
 }
 
 // Every way a link to this site is written: http or https, with or without www, in the local and the production origin.
@@ -135,8 +135,25 @@ function readBuilt(file, maxBytes) {
   return bytes.subarray(0, 8000).includes(0) ? { skipped: "binary" } : { text: bytes.toString("utf8") };
 }
 
-// Other sites' addresses (what is left of an absolute URL once this site's own origins are gone) say nothing about this site.
-const withoutExternalUrls = (text) => text.replace(/(?:https?:)?\/\/[^\s"'<>)]+/g, " ");
+
+// The slug alone ("community", "guide") is an ordinary word in prose and scripts. It counts only as a whole value in a JSON data file or search index.
+const isDataFile = (rel) => /\.(json|jsonl|ndjson)$/i.test(rel);
+
+function jsonHasValue(text, slug) {
+  const same = (value) => typeof value === "string" && value.trim().toLowerCase().replace(/[_ ]/g, "-") === slug;
+  const values = (node) => (Array.isArray(node) ? node.flatMap(values) : node && typeof node === "object" ? Object.values(node).flatMap(values) : [node]);
+  const docs = [];
+  try {
+    docs.push(JSON.parse(text));
+  } catch {
+    for (const line of text.split("\n")) {
+      try {
+        docs.push(JSON.parse(line));
+      } catch { /* not a record */ }
+    }
+  }
+  return docs.some((doc) => values(doc).some(same));
+}
 
 const isHtml = (rel) => /\.html?$/i.test(rel);
 const tokenOf = (segments) => segments.map((s) => escape(s).replace(/[-_ ]/g, "[-_ ]")).join("[-_/ ]");
@@ -147,7 +164,7 @@ function ownersOf(held) {
   return [...held].map((p) => {
     const segments = addressKey(p).split("/").filter(Boolean);
     const token = tokenOf(segments);
-    return { path: p, full: segments.length > 0 ? new RegExp(`(?<![a-z0-9])${token}(?![a-z0-9])`, "i") : null, alone: segments.length === 1 && segments[0].length >= 5 ? new RegExp(`(?<![a-z0-9_-])${token}(?![a-z0-9_-])`, "i") : null };
+    return { path: p, full: segments.length > 0 ? new RegExp(`(?<![a-z0-9])${token}(?![a-z0-9])`, "i") : null, alone: segments.length === 1 && segments[0].length >= 5 ? segments[0].toLowerCase().replace(/[_ ]/g, "-") : null };
   }).filter((o) => o.full && addressKey(o.path).replace(/\//g, "").length >= 4);
 }
 
@@ -178,7 +195,7 @@ function contentProblems(ctx, built, held, release) {
     const text = ownText(ctx, read.text);
     for (const p of held) if (mentions(text, p)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} holds the address of held page ${p} (script, data, redirect, search index, service worker or sitemap). Leave it out of the normal build.`);
     if (isHtml(rel)) continue;
-    for (const o of owners.filter((x) => x.alone)) if (o.alone.test(withoutExternalUrls(text)) && !mentions(text, o.path)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} holds the slug of held page ${o.path} (a search index or data file). Leave it out of the normal build.`);
+    for (const o of owners.filter((x) => x.alone)) if (isDataFile(rel) && jsonHasValue(text, o.alone) && !mentions(text, o.path)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} holds the slug of held page ${o.path} (a search index or data file). Leave it out of the normal build.`);
     for (const { path: p, name } of names) if (namesIn(text, name)) ctx.fail("plan/held-page-leak", rel, `Built file ${rel} names held page ${p} ("${name}"). A count or claim must come from the live list.`);
   }
   if (skipped.binary > 0) ctx.notes.push(`${skipped.binary} binary file(s) not read for addresses (their names were checked).`);

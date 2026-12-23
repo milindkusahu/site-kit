@@ -7,12 +7,12 @@
 // One run at a time per project, through a lock that a dead run doesn't hold.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { runAudit } from "./audit/index.mjs";
-import { readReleasePlan, writeHeldFile } from "./plan/held-files.mjs";
+import { HELD_FILE, readReleasePlan, writeHeldFile } from "./plan/held-files.mjs";
 import { heldPaths } from "./plan/held.mjs";
 import { arr, isDate } from "./plan/util.mjs";
 
@@ -101,35 +101,99 @@ async function waitFor(base, child, seconds) {
 // ---- one run at a time ------------------------------------------------------------------------------------------
 
 function lockFile(root) {
-  return path.join(os.tmpdir(), `site-kit-batches-${createHash("sha1").update(path.resolve(root)).digest("hex").slice(0, 12)}.lock`);
+  return path.join(os.tmpdir(), `site-kit-batches-${createHash("sha1").update(realpathSync(root)).digest("hex").slice(0, 12)}.lock`);
 }
 
-/** Takes the project's lock. A lock whose run is dead (a kill, a crash) is taken over; a live one is an error. */
+const readLock = (file) => {
+  try {
+    const data = JSON.parse(readFileSync(file, "utf8"));
+    return typeof data === "number" ? { pid: data } : data;
+  } catch {
+    return { pid: Number.NaN };
+  }
+};
+
+/** What a dead run left: its servers (stopped by the pid in its lock) and its copy. */
+function cleanDeadRun(lock) {
+  for (const pid of lock.servers ?? []) stopTree({ pid });
+  if (lock.tmp && path.basename(lock.tmp).startsWith("site-kit-batches-")) rmSync(lock.tmp, { recursive: true, force: true });
+}
+
+/** Takes the project's lock. The lock of a dead run (a kill, a crash) is taken over and its leftovers removed; a live one is an error. */
 function takeLock(root) {
   const file = lockFile(root);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      writeFileSync(file, String(process.pid), { flag: "wx" });
+      writeFileSync(file, JSON.stringify({ pid: process.pid, tmp: null, servers: [] }), { flag: "wx" });
       return file;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
-      const pid = Number(readFileSync(file, "utf8"));
-      if (alive(pid) && pid !== process.pid) throw new Error(`Another site-kit batches run (pid ${pid}) is working on this project. Wait for it to end; if it is gone, delete ${file}.`);
+      const lock = readLock(file);
+      if (alive(lock.pid) && lock.pid !== process.pid) throw new Error(`Another site-kit batches run (pid ${lock.pid}) is working on this project. Wait for it to end; if it is gone, delete ${file}.`);
+      cleanDeadRun(lock);
       rmSync(file, { force: true });
     }
   }
   throw new Error(`Couldn't take the lock ${file}.`);
 }
 
+/** Records in the lock what this run has started, so a later run can clean up after it if it is killed. */
+function recordInLock(file, change) {
+  const lock = readLock(file);
+  writeFileSync(file, JSON.stringify(change(lock)));
+}
+
 // ---- the copy ---------------------------------------------------------------------------------------------------
 
-// What a copy leaves out: build output, caches and things as big as the world (a Rust target folder). node_modules is linked, not copied.
+// What a copy leaves out: build output, caches, .env files (their values go through the environment) and things as big as the world
+// (a Rust target folder). node_modules is cloned separately.
 const LEAVE_OUT = new Set(["node_modules", "dist", "dist-held", ".git", "target", "coverage", "test-results", ".next", ".astro", ".wrangler", ".turbo", ".cache", ".vercel"]);
+const leaveOut = (name) => LEAVE_OUT.has(name) || name.startsWith(".env");
+
+/** The copy's own node_modules: a clone-on-write copy where the file system has it, else an install from the lockfile, else a plain copy. */
+function giveNodeModules(root, to) {
+  const from = path.join(root, "node_modules");
+  if (!existsSync(from)) return;
+  const clone = process.platform === "darwin" ? ["-cR"] : process.platform === "win32" ? null : ["-R", "--reflink=auto"];
+  if (clone && spawnSync("cp", [...clone, from, path.join(to, "node_modules")], { stdio: "ignore" }).status === 0) return;
+  rmSync(path.join(to, "node_modules"), { recursive: true, force: true });
+  const lockfile = existsSync(path.join(root, "bun.lock")) || existsSync(path.join(root, "bun.lockb"));
+  if (lockfile && spawnSync("bun", ["install", "--frozen-lockfile"], { cwd: to, stdio: "ignore", shell: process.platform === "win32" }).status === 0) return;
+  cpSync(from, path.join(to, "node_modules"), { recursive: true, mode: constants.COPYFILE_FICLONE });
+}
 
 function copyProject(root, to) {
   const top = (src) => path.relative(root, src).split(path.sep)[0];
-  cpSync(root, to, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (src) => src === root || !LEAVE_OUT.has(top(src)) });
-  if (existsSync(path.join(root, "node_modules"))) symlinkSync(realpathSync(path.join(root, "node_modules")), path.join(to, "node_modules"), "junction");
+  cpSync(root, to, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: (src) => src === root || !leaveOut(top(src)) });
+  giveNodeModules(root, to);
+}
+
+const ENV_FILES = [".env", ".env.local", ".env.production", ".env.production.local"];
+
+/** The values of the project's .env files, which the copy doesn't hold, for the build's environment (the real environment wins). */
+function envValues(root) {
+  const values = {};
+  for (const name of ENV_FILES) {
+    if (!existsSync(path.join(root, name))) continue;
+    for (const line of readFileSync(path.join(root, name), "utf8").split(/\r?\n/)) {
+      const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+      if (m && !line.trim().startsWith("#")) values[m[1]] = m[2].replace(/^(["'])(.*)\1$/, "$2");
+    }
+  }
+  return values;
+}
+
+// What a build must not change in the real project, whatever path it writes by: dist, held.json and the plan files.
+const WATCHED = ["dist", HELD_FILE, "docs/releases.json", "docs/silo.json"];
+
+function fingerprint(root) {
+  const walk = (rel) => {
+    const full = path.join(root, rel);
+    if (!existsSync(full)) return [`${rel} (absent)`];
+    const stat = statSync(full);
+    return stat.isDirectory() ? readdirSync(full).sort().flatMap((n) => walk(`${rel}/${n}`)) : [`${rel} ${stat.size} ${Math.floor(stat.mtimeMs)}`];
+  };
+  return WATCHED.flatMap(walk);
 }
 
 // ---- a state ----------------------------------------------------------------------------------------------------
@@ -148,6 +212,7 @@ async function auditServed(ctx, state) {
   const base = `http://127.0.0.1:${port}`;
   const server = start(ctx.options.serve.replaceAll("{port}", String(port)), { cwd: ctx.dir, env: ctx.env });
   ctx.run.children.add(server);
+  recordInLock(ctx.run.lock, (l) => ({ ...l, servers: [...(l.servers ?? []), server.pid] }));
   try {
     await waitFor(base, server, ctx.options.waitSeconds ?? 60);
     const audit = await runAudit(base, { root: ctx.dir, releasePlan: state.plan, dist: path.join(ctx.dir, ctx.options.dist ?? "dist") });
@@ -155,6 +220,7 @@ async function auditServed(ctx, state) {
   } finally {
     stopTree(server);
     ctx.run.children.delete(server);
+    recordInLock(ctx.run.lock, (l) => ({ ...l, servers: (l.servers ?? []).filter((p) => p !== server.pid) }));
   }
 }
 
@@ -183,7 +249,8 @@ export async function runBatches(root, options) {
   if (options.only !== undefined && states.length === 0) throw new Error(`Release ${options.only} isn't waiting (no page of it has a release with no liveOn).`);
   const lock = takeLock(root);
   const tmp = mkdtempSync(path.join(os.tmpdir(), "site-kit-batches-"));
-  const run = { children: new Set() };
+  const run = { children: new Set(), lock };
+  recordInLock(lock, (l) => ({ ...l, tmp }));
   const cleanup = () => {
     for (const child of run.children) stopTree(child);
     rmSync(tmp, { recursive: true, force: true });
@@ -209,10 +276,15 @@ export async function runBatches(root, options) {
 async function checkStates({ root, tmp, run, options }, states) {
   const dir = path.join(tmp, "project");
   if (states.length > 0) copyProject(root, dir);
+  const fromEnvFiles = envValues(root);
   const results = [];
   for (const state of states) {
-    const env = { ...process.env, SITE_KIT_HELD: "", SITE_KIT_BATCHES: "1", SITE_KIT_RELEASE_PLAN: writePlanFile(tmp, state) };
-    results.push({ n: state.n, held: state.held.length, problems: await checkState({ dir, env, run, options }, state) });
+    const env = { ...fromEnvFiles, ...process.env, SITE_KIT_HELD: "", SITE_KIT_BATCHES: "1", SITE_KIT_BATCHES_LOCK: run.lock, SITE_KIT_RELEASE_PLAN: writePlanFile(tmp, state) };
+    const before = fingerprint(root);
+    const problems = await checkState({ dir, env, run, options }, state);
+    const changed = fingerprint(root).filter((line) => !before.includes(line));
+    if (changed.length > 0) problems.push(...problem("batches/real-project-changed", state.n, `A build or test changed the real project, not its copy (it must write relative to its own folder): ${changed.slice(0, 5).join(" | ")}. Look for an absolute path in the build.`));
+    results.push({ n: state.n, held: state.held.length, problems });
   }
   return results;
 }

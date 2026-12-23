@@ -10,10 +10,11 @@ import { mentions } from "../checks/audit/held.mjs";
 import { readReleasePlan } from "../checks/plan/held-files.mjs";
 import { heldPaths } from "../checks/plan/held.mjs";
 import { runPlanChecks } from "../checks/plan/index.mjs";
+import { tmp } from "./tmp.mjs";
 
 // What was tried on each function: nothing, one, the last, the same twice, a wrong or missing file, two features at once.
 const project = (files) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "edges-"));
+  const dir = tmp("edges-");
   for (const [rel, body] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), typeof body === "string" ? body : JSON.stringify(body));

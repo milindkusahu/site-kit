@@ -49,29 +49,41 @@ async function plan() {
 }
 
 async function held() {
-  const { writeHeldFile } = await kitModule("checks/plan/held-files.mjs");
+  const files = await kitModule("checks/plan/held-files.mjs");
   const { createContext } = await kitModule("checks/plan/util.mjs");
   const { checkAdoptedPlan } = await kitModule("checks/plan/release-plan.mjs");
-  const unknown = rest.filter((a) => a !== "--include");
-  if (unknown.length > 0) throw new Error(`Unknown option ${unknown[0]}. Usage: site-kit held [--include]`);
+  const unknown = rest.filter((a) => a !== "--include" && a !== "--rebuild");
+  if (unknown.length > 0) throw new Error(`Unknown option ${unknown[0]}. Usage: site-kit held [--include] [--rebuild]`);
   const include = rest.includes("--include");
   const env = process.env["SITE_KIT_HELD"] === "include";
   if (env && !include) throw new Error("SITE_KIT_HELD=include is set, so this is the build with held pages. Run `site-kit held --include` for it, or unset SITE_KIT_HELD for the normal build: a normal build must never publish held pages.");
   if (include && !env) throw new Error("`site-kit held --include` is for the build with held pages. Run it with SITE_KIT_HELD=include.");
   const ctx = createContext(process.cwd());
   ctx.adopted = true;
-  ctx.simulated = Boolean(process.env["SITE_KIT_RELEASE_PLAN"]); // `site-kit batches` runs builds on invented dates
+  ctx.creating = true; // this command makes held.json when it is missing
+  ctx.simulated = files.usingBatchPlan(); // `site-kit batches` runs builds on invented dates
   checkAdoptedPlan(ctx);
   if (ctx.problems.length > 0) throw new Error(`The release plan can't be trusted:\n${ctx.problems.map((p) => `  ${p.file}  ${p.message}`).join("\n")}`);
-  const list = writeHeldFile(process.cwd());
+  if (rest.includes("--rebuild")) return rebuild(files);
+  const list = files.writeHeldFile(process.cwd());
   process.stdout.write(`Held pages: ${list.length} written to src/lib/seo/held.json${list.length ? `: ${list.join(", ")}` : ""}.\n`);
+  return 0;
+}
+
+function rebuild(files) {
+  const { held, becomePublic } = files.rebuildHeldFile(process.cwd());
+  process.stdout.write(`Held pages: ${held.length} written to src/lib/seo/held.json from the plan${held.length ? `: ${held.join(", ")}` : ""}.\n`);
+  if (becomePublic === null) process.stdout.write("What was held before is unknown (no readable held.json, none in git), so which pages become public can't be listed. Compare the list above with the plan.\n");
+  else process.stdout.write(`Pages that become public: ${becomePublic.length ? becomePublic.join(", ") : "none"}.\n`);
   return 0;
 }
 
 async function releases() {
   const [sub, origin] = rest;
   if (sub !== "init" || !origin?.startsWith("http")) throw new Error("Usage: site-kit releases init https://<domain>  (writes docs/releases.json: every address in the live sitemap is release 1)");
-  const { RELEASES_FILE, readReleasePlan } = await kitModule("checks/plan/held-files.mjs");
+  const { RELEASES_FILE, readReleasePlan, writeHeldFile } = await kitModule("checks/plan/held-files.mjs");
+  const { isNextSite } = await kitModule("checks/plan/util.mjs");
+  if (isNextSite(process.cwd())) throw new Error("Held pages on a Next.js site are not supported yet (dynamicParams = false fails with cacheComponents, and notFound() answers 200 on a held address's first request). Adopt them on an Astro site.");
   if (readReleasePlan(process.cwd())) throw new Error("The site already has a release plan (docs/silo.json or docs/releases.json).");
   const urls = await sitemapUrls(origin);
   // Only this site's pages (the sitemap may list another host), written decoded and ending in a slash, whatever the site serves.
@@ -83,7 +95,8 @@ async function releases() {
   const plan = { releaseEvery: 7, releases: [{ n: 1, liveOn: today }], pages: paths.map((p) => ({ path: p, release: 1 })) };
   mkdirSync("docs", { recursive: true });
   writeFileSync(RELEASES_FILE, `${JSON.stringify(plan, null, 2)}\n`);
-  process.stdout.write(`Release plan: ${plan.pages.length} live address(es) written to ${RELEASES_FILE} as release 1. Add each new page with its release.\n`);
+  writeHeldFile(process.cwd());
+  process.stdout.write(`Release plan: ${plan.pages.length} live address(es) written to ${RELEASES_FILE} as release 1, and src/lib/seo/held.json (nothing held yet). Add each new page with its release.\n`);
   return 0;
 }
 

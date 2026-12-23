@@ -10,6 +10,7 @@ import { RELEASE_CAP, checkMacroSilo, releaseOrderProblem } from "../checks/plan
 import { checkReleasePlan } from "../checks/plan/release-plan.mjs";
 import { runPlanChecks } from "../checks/plan/index.mjs";
 import { createContext } from "../checks/plan/util.mjs";
+import { tmp } from "./tmp.mjs";
 
 const plan = (extra = {}) => ({
   pages: [
@@ -85,7 +86,7 @@ describe("release order and the cap", () => {
 });
 
 function project(files) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "held-"));
+  const dir = tmp("held-");
   for (const [rel, body] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), typeof body === "string" ? body : JSON.stringify(body));
@@ -179,6 +180,7 @@ describe("a site migrated from another platform", () => {
   const keep = [{ path: "/", clicks: 9 }, ...Array.from({ length: 36 }, (_, i) => ({ path: `/page-${i}/`, clicks: 5 }))];
   const lock = { madeOn: "2026-12-22", languages: langs, keep, redirectedByCloudflare: "rules in README.md", otherClickedPaths: { "/gcam-ports/": 7, "/es/gcam-ports/": 3 } };
   const migrated = (extra = {}) => project({
+    "src/lib/seo/held.json": `${JSON.stringify({ held: [], liveOn: {} }, null, 2)}\n`,
     "docs/research/url-lock.json": lock,
     "docs/releases.json": { liveFrom: ["docs/research/url-lock.json"], releases: [{ n: 1, liveOn: "2026-12-22" }], pages: [{ path: "/", release: 1 }], ...extra },
   });

@@ -1,11 +1,34 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 export const HELD_FILE = "src/lib/seo/held.json";
 export const RELEASES_FILE = "docs/releases.json";
 
-/** A site has adopted held pages when it has src/lib/seo/held.json. Until then every check behaves as it did before 3.5.0. */
-export const isAdopted = (root) => existsSync(path.join(root, HELD_FILE));
+const USES_HELD = /held\.json|\bapplyHeld\b|seo\/held["']/;
+
+function sourceUsesHeld(root) {
+  const walk = (dir) => (existsSync(path.join(root, dir)) ? readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "node_modules" ? [] : walk(`${dir}/${e.name}`)) : [`${dir}/${e.name}`])) : []);
+  return walk("src").some((rel) => /\.(m?[jt]sx?|astro|mdx?)$/.test(rel) && rel !== HELD_FILE && statSync(path.join(root, rel)).size < 1_000_000 && USES_HELD.test(readFileSync(path.join(root, rel), "utf8")));
+}
+
+/**
+ * A site has adopted held pages when it has src/lib/seo/held.json, or docs/releases.json (which exists only for held pages),
+ * or its source imports held.json or uses applyHeld: then a missing held.json is an error, never "not adopted". A docs/silo.json
+ * alone is not adoption. Until a site has adopted, every check behaves as it did before 3.5.0.
+ */
+export const isAdopted = (root) => existsSync(path.join(root, HELD_FILE)) || existsSync(path.join(root, RELEASES_FILE)) || sourceUsesHeld(root);
+
+/** Held pages can't be adopted on a Next.js site yet: dynamicParams = false fails with cacheComponents, and notFound() answers 200 on a held address's first request. */
+export function isNextSite(root) {
+  const file = path.join(root, "package.json");
+  if (!existsSync(file)) return false;
+  try {
+    const pkg = JSON.parse(readFileSync(file, "utf8"));
+    return Boolean({ ...pkg.dependencies, ...pkg.devDependencies }["next"]);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * One key per address, for every comparison of paths in the held-pages code: no query or hash, percent-decoded,

@@ -1,4 +1,5 @@
 // The files side of held pages: where the release plan lives, and src/lib/seo/held.json, the list a site's build reads.
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { heldPaths, lockAddresses, releaseDates } from "./held.mjs";
@@ -25,8 +26,30 @@ function withLive(root, plan) {
   return { ...plan, liveAddresses: [...new Set(live)].sort() };
 }
 
-// SITE_KIT_RELEASE_PLAN counts only while `site-kit batches` runs (it sets SITE_KIT_BATCHES=1 beside it): a variable left in a shell must not swap a site's plan.
-const batchPlanFile = () => (process.env["SITE_KIT_BATCHES"] === "1" ? process.env["SITE_KIT_RELEASE_PLAN"] : undefined);
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// SITE_KIT_RELEASE_PLAN counts only inside a `site-kit batches` run: the lock that run holds (SITE_KIT_BATCHES_LOCK) must name a live
+// process, and the plan file must lie inside the copy that lock names. A variable left in a shell can't swap a site's plan.
+function batchPlanFile() {
+  const { SITE_KIT_BATCHES: marker, SITE_KIT_RELEASE_PLAN: file, SITE_KIT_BATCHES_LOCK: lockPath } = process.env;
+  if (marker !== "1" || !file || !lockPath) return undefined;
+  try {
+    const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+    const rel = path.relative(lock.tmp, path.resolve(file));
+    return alive(lock.pid) && rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel) ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const usingBatchPlan = () => batchPlanFile() !== undefined;
 
 /**
  * The site's release plan: docs/silo.json when it exists, else docs/releases.json, else null. `file` (a path) reads that
@@ -49,37 +72,83 @@ const contents = (plan) => ({ held: [...heldPaths(plan)].sort(), liveOn: release
 const serialize = (file) => `${JSON.stringify(file, null, 2)}\n`;
 const inPlan = (plan) => new Set(arr(plan?.pages).flatMap((p) => [p.path, ...arr(p.translations)]).map(addressKey));
 
+const REBUILD = "The plan is the source of truth: run `site-kit held --rebuild` to rebuild held.json from it; it prints the pages that become public.";
+
+/** The held list as it was before this run: the file, else the version git has, else null (a first adoption). Throws on a file it can't read. */
+export function previousHeld(root) {
+  const file = path.join(root, HELD_FILE);
+  if (existsSync(file)) {
+    try {
+      return arr(JSON.parse(readFileSync(file, "utf8")).held);
+    } catch {
+      throw new Error(`${HELD_FILE} isn't valid JSON (a merge conflict?). ${REBUILD}`);
+    }
+  }
+  const git = spawnSync("git", ["show", `HEAD:${HELD_FILE}`], { cwd: root, encoding: "utf8", windowsHide: true });
+  if (git.status !== 0) return null;
+  try {
+    return arr(JSON.parse(git.stdout).held);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A held list may only shrink for a reason the plan gives: its release has a liveOn, or the page left the plan. Anything
- * else (a deleted line, a page moved to release 1, a misspelt key) would publish pages nobody released.
+ * else (a deleted line, a deleted file git still has, a page moved to release 1, a misspelt key) would publish pages nobody released.
  */
 export function shrinkProblems(root, plan) {
-  const file = path.join(root, HELD_FILE);
-  if (!existsSync(file)) return [];
-  const before = parseFile(file);
+  const before = previousHeld(root);
+  if (before === null) return [];
   const now = new Set(contents(plan).held.map(addressKey));
   const released = new Set(Object.keys(releaseDates(plan)).map(addressKey));
   const planned = inPlan(plan);
-  return arr(before.held).filter((p) => !now.has(addressKey(p)) && !released.has(addressKey(p)) && planned.has(addressKey(p))).map((p) => `${p} was held and no longer is, but its release has no liveOn and the page is still in the plan. Give the release a liveOn, or remove the page from the plan.`);
+  return before.filter((p) => !now.has(addressKey(p)) && !released.has(addressKey(p)) && planned.has(addressKey(p))).map((p) => `${p} was held and no longer is, but its release has no liveOn and the page is still in the plan. Give the release a liveOn, or remove the page from the plan. If the page is live on purpose, run \`site-kit held --rebuild\`: it rewrites held.json from the plan and lists the pages that become public.`);
 }
 
-/** Writes src/lib/seo/held.json from the plan, or throws and leaves it as it was. */
-export function writeHeldFile(root, plan = readReleasePlan(root), { shrink = true } = {}) {
-  if (!plan) throw new Error("There is no release plan (docs/silo.json or docs/releases.json), so what is held can't be known. Run `site-kit releases init https://<domain>` for a site that is live, or restore the plan.");
-  const problems = shrink ? shrinkProblems(root, plan) : [];
-  if (problems.length > 0) throw new Error(problems.join("\n"));
+function writeAtomic(root, written) {
   const file = path.join(root, HELD_FILE);
   mkdirSync(path.dirname(file), { recursive: true });
-  const written = contents(plan);
   const temp = `${file}.${process.pid}.tmp`;
   writeFileSync(temp, serialize(written));
   renameSync(temp, file);
+}
+
+const noPlan = () => new Error("There is no release plan (docs/silo.json or docs/releases.json), so what is held can't be known. Run `site-kit releases init https://<domain>` for a site that is live, or restore the plan.");
+
+/** Writes src/lib/seo/held.json from the plan, or throws and leaves it as it was. */
+export function writeHeldFile(root, plan = readReleasePlan(root), { shrink = true } = {}) {
+  if (!plan) throw noPlan();
+  const problems = shrink ? shrinkProblems(root, plan) : [];
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  const written = contents(plan);
+  writeAtomic(root, written);
   return written.held;
+}
+
+/** Rebuilds held.json from the plan whatever it said before. Returns the held list and the pages that become public (null when what was held can't be known). */
+export function rebuildHeldFile(root, plan = readReleasePlan(root)) {
+  if (!plan) throw noPlan();
+  let before = null;
+  try {
+    before = previousHeld(root);
+  } catch {
+    const git = spawnSync("git", ["show", `HEAD:${HELD_FILE}`], { cwd: root, encoding: "utf8", windowsHide: true });
+    try {
+      before = git.status === 0 ? arr(JSON.parse(git.stdout).held) : null;
+    } catch {
+      before = null;
+    }
+  }
+  const written = contents(plan);
+  writeAtomic(root, written);
+  const now = new Set(written.held.map(addressKey));
+  return { held: written.held, becomePublic: before === null ? null : before.filter((p) => !now.has(addressKey(p))) };
 }
 
 /** Why the committed held.json is stale, or null. A site with no held.json hasn't adopted held pages, and passes. */
 export function heldFileProblem(root) {
   const file = path.join(root, HELD_FILE);
   if (!existsSync(file)) return null;
-  return readFileSync(file, "utf8") === serialize(contents(readReleasePlan(root))) ? null : `${HELD_FILE} doesn't match the release plan. Run \`site-kit held\` and commit it.`;
+  return readFileSync(file, "utf8") === serialize(contents(readReleasePlan(root))) ? null : `${HELD_FILE} doesn't match the release plan. Run \`site-kit held\` and commit it. ${REBUILD}`;
 }

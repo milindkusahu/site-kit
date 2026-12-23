@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runAudit } from "../checks/audit/index.mjs";
 import { createSeo } from "../src/seo/create-seo.ts";
 import { applyHeld, isLive, liveCount } from "../src/seo/held.ts";
+import { tmp } from "./tmp.mjs";
 
 const LONG = Array.from({ length: 30 }, (_, i) => `word${i}`).join(" ");
 const page = (title, body = "", head = "") => `<!doctype html><html lang="en"><head><title>${title}</title>${head}</head><body><main data-page-type="explainer"><h1>${title}</h1><p>${LONG}</p>${body}</main></body></html>`;
@@ -29,7 +30,7 @@ afterAll(() => server.close());
 const sitemap = (...urls) => ({ type: "application/xml", body: `<urlset>${urls.map((u) => `<url><loc>${u.startsWith("http") ? u : base + u}</loc></url>`).join("")}</urlset>` });
 const PLAN = { releases: [{ n: 1, liveOn: "2026-12-22" }], pages: [{ path: "/", release: 1 }, { path: "/about/", release: 1 }, { path: "/held-one/", release: 2, names: ["Held One Tool"] }, { path: "/es/about/", release: 2, names: ["Acerca de nosotros"] }] };
 const tree = (files) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "dist4-"));
+  const dir = tmp("dist4-");
   for (const [rel, body] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), body);
@@ -37,7 +38,7 @@ const tree = (files) => {
   return dir;
 };
 const run = async (options = {}, plan = PLAN) => {
-  const root = mkdtempSync(path.join(os.tmpdir(), "root4-"));
+  const root = tmp("root4-");
   mkdirSync(path.join(root, "docs"), { recursive: true });
   mkdirSync(path.join(root, "src", "lib", "seo"), { recursive: true });
   writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(plan));
@@ -148,7 +149,7 @@ describe("releases init records only this site's pages", () => {
   it("drops other hosts and decodes percent-encoded paths", async () => {
     const o = `http://127.0.0.1:${sm.address().port}`;
     body = `<urlset><url><loc>${o}/caf%C3%A9/</loc></url><url><loc>https://other.test/x/</loc></url><url><loc>${o}/</loc></url><url><loc>${o}/a%20b/</loc></url></urlset>`;
-    const dir = mkdtempSync(path.join(os.tmpdir(), "init4-"));
+    const dir = tmp("init4-");
     await new Promise((resolve) => execFile(process.execPath, [path.resolve("bin/site-kit.mjs"), "releases", "init", o], { cwd: dir }, () => resolve()));
     const plan = JSON.parse((await import("node:fs")).readFileSync(path.join(dir, "docs/releases.json"), "utf8"));
     expect(plan.pages.map((p) => p.path)).toEqual(["/", "/a b/", "/café/"]);

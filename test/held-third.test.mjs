@@ -9,10 +9,11 @@ import { runPlanChecks } from "../checks/plan/index.mjs";
 import { releaseTooEarly } from "../checks/plan/macro.mjs";
 import { heldPaths } from "../checks/plan/held.mjs";
 import { distFor } from "../bin/args.mjs";
+import { tmp } from "./tmp.mjs";
 
 const bin = path.resolve("bin/site-kit.mjs");
 const project = (files) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "third-"));
+  const dir = tmp("third-");
   for (const [rel, body] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), typeof body === "string" ? body : JSON.stringify(body, null, 2));

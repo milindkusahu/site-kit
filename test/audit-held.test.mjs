@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runAudit } from "../checks/audit/index.mjs";
+import { tmp } from "./tmp.mjs";
 
 const LONG = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
 const page = (title, body, robots = "index, follow") =>
@@ -14,7 +15,7 @@ let base;
 let routes = {};
 const rulesFor = async (options, release, briefs = []) => {
   const dist = options.dist;
-  const root = mkdtempSync(path.join(os.tmpdir(), "audit-held-"));
+  const root = tmp("audit-held-");
   mkdirSync(path.join(root, "docs"), { recursive: true });
   writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(release));
   mkdirSync(path.join(root, "src", "lib", "seo"), { recursive: true });
@@ -115,7 +116,7 @@ describe("a site with only docs/releases.json", () => {
 
   it("changes nothing for a site with no plan files", async () => {
     routes = { "/": { body: page("Home", '<a href="/new/">n</a>') }, "/new/": { body: page("New", "") }, "/sitemap.xml": sitemap("/", "/new/") };
-    const root = mkdtempSync(path.join(os.tmpdir(), "audit-noplan-"));
+    const root = tmp("audit-noplan-");
     const { problems } = await runAudit(base, { root });
     expect(problems.filter((p) => p.rule.startsWith("plan/"))).toEqual([]);
   });
@@ -156,7 +157,7 @@ describe("every built text file, names, and dates", () => {
     routes = { "/": { body: page("Home", '<a href="/live/">live</a>') }, "/live/": { body: page("Live", '<a href="/">h</a>') }, "/sitemap.xml": sitemap("/", "/live/") };
   };
   const dist = (files) => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "dist-"));
+    const dir = tmp("dist-");
     for (const [rel, body] of Object.entries({ "index.html": "x", "live/index.html": "x", ...files })) {
       mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       writeFileSync(path.join(dir, rel), body);
@@ -211,7 +212,7 @@ describe("a translation is not an orphan for want of a sentence link", () => {
 describe("a migrated site's old addresses", () => {
   it("are not unplanned and not held, though no release lists them", async () => {
     routes = { "/": { body: page("Home", '<a href="/es/old/">es</a> <a href="/old/">o</a> <a href="/new/">n</a>') }, "/old/": { body: page("Old", "") }, "/es/old/": { body: page("Old es", "") }, "/new/": { body: page("New", "") }, "/sitemap.xml": sitemap("/", "/old/") };
-    const root = mkdtempSync(path.join(os.tmpdir(), "audit-lock-"));
+    const root = tmp("audit-lock-");
     mkdirSync(path.join(root, "docs", "research"), { recursive: true });
     writeFileSync(path.join(root, "docs", "research", "url-lock.json"), JSON.stringify({ languages: ["es"], keep: [{ path: "/old/" }] }));
     writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify({ liveFrom: ["docs/research/url-lock.json"], releases: [{ n: 1, liveOn: "2026-12-30" }], pages: [{ path: "/", release: 1 }, { path: "/new/", release: 1 }] }));

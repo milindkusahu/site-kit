@@ -3,7 +3,7 @@
 import { checkHomeFirst, checkNames, checkParentOrder, checkReleaseSize, checkReleases, checkTranslationOrder } from "./macro.mjs";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { HELD_FILE, addressKey, arr } from "./util.mjs";
+import { HELD_FILE, addressKey, arr, isNextSite } from "./util.mjs";
 import { readReleasePlan } from "./held-files.mjs";
 import { lockAddresses } from "./held.mjs";
 
@@ -60,6 +60,8 @@ export function checkAdoptedPlan(ctx) {
   const both = ctx.exists("docs/silo.json") && ctx.exists(FILE);
   if (both) ctx.fail("releases", FILE, "docs/silo.json and docs/releases.json both exist. silo.json is the release plan: delete docs/releases.json (or move its pages into the silo).");
   if (!ctx.adopted && !ctx.exists(FILE)) return null;
+  if (isNextSite(ctx.root)) ctx.fail("held", "package.json", "Held pages on a Next.js site are not supported yet (dynamicParams = false fails with cacheComponents, and notFound() answers 200 on a held address's first request). Adopt them on an Astro site.");
+  if (!ctx.exists(HELD_FILE) && !ctx.creating) ctx.fail("held", HELD_FILE, "src/lib/seo/held.json is missing, but the site has a release plan for held pages or its source uses held.json. Run `site-kit held` and commit it: without it nothing is held and every later page is public.");
   const plan = readPlan(ctx);
   if (!plan) {
     if (ctx.adopted) ctx.fail("releases", HELD_FILE, "The site has src/lib/seo/held.json but no release plan (docs/silo.json or docs/releases.json), so what is held can't be known. Restore the plan.");

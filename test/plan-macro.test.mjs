@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkMacroBriefs, checkMacroSilo, releaseOrderProblem } from "../checks/plan/macro.mjs";
+import { checkMacroBriefs, checkMacroSilo, releaseOrderProblem, releaseTooEarly } from "../checks/plan/macro.mjs";
 import { createContext } from "../checks/plan/util.mjs";
 
 const attrs = (core = 3) => [
@@ -190,5 +190,21 @@ describe("release order", () => {
     expect(releaseOrderProblem({ ...s, releases: [s.releases[1]] })).toMatch(/release 1 isn't/);
     expect(releaseOrderProblem({ pages: s.pages })).toBeNull();
     expect(releaseOrderProblem({ ...s, releases: [] })).toBeNull();
+  });
+});
+
+describe("site-kit audit: release gate", () => {
+  const s = { pages: [{ path: "/a/", release: 1 }, { path: "/b/", release: 2 }], releases: [{ n: 1, liveOn: "2026-12-10" }] };
+
+  it("lets a release 2 page exist 7 days after release 1 went live", () => {
+    expect(releaseTooEarly(s, "/b/", new Date("2026-12-16T12:00:00Z"))).toMatch(/due 2026-12-17/);
+    expect(releaseTooEarly(s, "/b/", new Date("2026-12-17T00:00:00Z"))).toBeNull();
+    expect(releaseTooEarly({ ...s, releaseEvery: 14 }, "/b/", new Date("2026-12-20T00:00:00Z"))).toMatch(/due 2026-12-24/);
+  });
+
+  it("fails a release 2 page before release 1 is live, and skips sites without releases", () => {
+    expect(releaseTooEarly({ ...s, releases: [] }, "/b/")).toMatch(/isn't live yet/);
+    expect(releaseTooEarly({ pages: s.pages }, "/b/")).toBeNull();
+    expect(releaseTooEarly(s, "/a/")).toBeNull();
   });
 });

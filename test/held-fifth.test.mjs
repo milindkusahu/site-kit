@@ -9,11 +9,12 @@ import { runBatches } from "../checks/batches.mjs";
 import { readReleasePlan, writeHeldFile } from "../checks/plan/held-files.mjs";
 import { runPlanChecks } from "../checks/plan/index.mjs";
 import { distFor } from "../bin/args.mjs";
+import { tmp } from "./tmp.mjs";
 
 // Second look at every function for two mistakes: a check that says "fine" when it had nothing to look at, and a state left behind.
 const bin = path.resolve("bin/site-kit.mjs");
 const project = (files) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "fifth-"));
+  const dir = tmp("fifth-");
   for (const [rel, body] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), typeof body === "string" ? body : JSON.stringify(body, null, 2));
@@ -40,18 +41,17 @@ describe("a plan that says nothing is not a plan", () => {
 });
 
 describe("a plan file named by an environment variable", () => {
-  it("is ignored unless site-kit batches set the marker, so a variable left in a shell can't swap the plan", () => {
+  it("is ignored without a live batches lock that names its folder, so a variable left in a shell can't swap the plan", () => {
     const dir = project(adopted(PLAN));
     const other = path.join(project({ "releases.json": { ...PLAN, pages: [{ path: "/", release: 1 }] } }), "releases.json");
-    const before = process.env.SITE_KIT_RELEASE_PLAN;
+    const keep = { ...process.env };
     process.env.SITE_KIT_RELEASE_PLAN = other;
     try {
       expect(readReleasePlan(dir).pages).toHaveLength(2);
       process.env.SITE_KIT_BATCHES = "1";
-      expect(readReleasePlan(dir).pages).toHaveLength(1);
+      expect(readReleasePlan(dir).pages).toHaveLength(2);
     } finally {
-      delete process.env.SITE_KIT_BATCHES;
-      if (before === undefined) delete process.env.SITE_KIT_RELEASE_PLAN; else process.env.SITE_KIT_RELEASE_PLAN = before;
+      for (const k of ["SITE_KIT_BATCHES", "SITE_KIT_RELEASE_PLAN"]) if (keep[k] === undefined) delete process.env[k]; else process.env[k] = keep[k];
     }
   });
 });

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runAudit } from "../checks/audit/index.mjs";
+import { tmp } from "./tmp.mjs";
 
 const LONG = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
 const page = (title, body, head = "") => `<!doctype html><html lang="en"><head><title>${title}</title>${head}</head><body><main data-page-type="explainer"><h1>${title}</h1><p>${LONG}</p>${body}</main></body></html>`;
@@ -24,7 +25,7 @@ afterAll(() => new Promise((resolve) => server.close(resolve)));
 const sitemap = (...urls) => ({ type: "application/xml", body: `<urlset>${urls.map((u) => `<url><loc>${base}${u}</loc></url>`).join("")}</urlset>` });
 const PLAN = { releases: [{ n: 1, liveOn: "2026-12-22" }], pages: [{ path: "/", release: 1 }, { path: "/dir/", release: 1 }, { path: "/live/", release: 1 }, { path: "/held-one/", release: 2, names: ["Held One Tool"] }] };
 const run = async (options, plan = PLAN) => {
-  const root = mkdtempSync(path.join(os.tmpdir(), "review-"));
+  const root = tmp("review-");
   mkdirSync(path.join(root, "docs"), { recursive: true });
   writeFileSync(path.join(root, "docs", "releases.json"), JSON.stringify(plan));
   mkdirSync(path.join(root, "src", "lib", "seo"), { recursive: true });
@@ -33,7 +34,7 @@ const run = async (options, plan = PLAN) => {
 };
 const leaks = (problems) => problems.filter((p) => p.rule === "plan/held-page-leak");
 const dist = (files) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "dist-"));
+  const dir = tmp("dist-");
   for (const [rel, body] of Object.entries({ "index.html": "x", "dir/index.html": "x", "live/index.html": "x", ...files })) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), body);
