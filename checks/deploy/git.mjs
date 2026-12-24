@@ -1,28 +1,51 @@
 // Is HEAD what gets deployed? The `live` tag names a commit, and the weekly publisher builds from it next week.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 // A remote that never answers (ls-remote, fetch, push) must not hold a deploy for ever: git gets 30 seconds, and a prompt for a password counts as no answer.
 export const GIT_MS = 30_000;
 
 export const git = (root, ...args) => {
-  const r = spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true, timeout: Number(process.env.SITE_KIT_GIT_MS) || GIT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-  return { ok: r.status === 0, out: String(r.stdout ?? "").trimEnd(), err: String(r.stderr ?? r.error?.message ?? "").trim() };
+  const timeout = Number(process.env.SITE_KIT_GIT_MS) || GIT_MS;
+  const r = spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  const err = r.error?.code === "ETIMEDOUT" ? `no answer in ${timeout / 1000} s` : String(r.stderr || r.error?.message || "").trim();
+  return { ok: r.status === 0, out: String(r.stdout ?? "").trimEnd(), err };
 };
 
 export const isPushed = (root, commit) => git(root, "branch", "-r", "--contains", commit).out !== "";
 
-/** Has a deploy of this site been recorded? The `live` tag on origin says so, whatever this folder has fetched. Unknown (no network, no remote) counts as no. */
-export const isRecordedLive = (root) => /\srefs\/tags\/live$/m.test(git(root, "ls-remote", "--tags", "origin", "refs/tags/live").out);
+/**
+ * Has a deploy of this site been recorded? { recorded, unasked }. The `live` tag says so, on origin or in this folder (written here
+ * when its push failed). unasked: why origin couldn't be asked, which is not "never deployed". A folder with no origin has only its own tag.
+ */
+export function recordedLive(root) {
+  const here = git(root, "rev-parse", "--verify", "--quiet", "refs/tags/live").ok;
+  if (!git(root, "remote", "get-url", "origin").ok) return { recorded: here, unasked: null };
+  const asked = git(root, "ls-remote", "--tags", "origin", "refs/tags/live");
+  return { recorded: here || /\srefs\/tags\/live$/m.test(asked.out), unasked: asked.ok ? null : asked.err.split("\n").filter(Boolean).join("; ").slice(0, 300) };
+}
 
-/** When HEAD left `commit`, from HEAD's reflog: { at (ms), to (the commit it moved to) }, or null while HEAD is still on it (or was never seen on it). */
-export function headLeft(root, commit) {
-  const moves = git(root, "log", "-g", "--format=%H %gd", "--date=unix", "HEAD").out.split("\n")
+/**
+ * Where HEAD was at `when` (ms), from the moves its reflog has since the check passed on `commit` at `checkedAt` (ms): { to, at }
+ * when it was on another commit then, else null. Being back on the commit now doesn't count: the upload may have come from the other one.
+ */
+export function headElsewhere(root, { commit, checkedAt, when }) {
+  const then = git(root, "log", "-g", "--format=%H %gd", "--date=unix", "HEAD").out.split("\n")
     .map((line) => /^([0-9a-f]+) HEAD@\{(\d+)\}$/.exec(line)).filter(Boolean)
-    .map((m) => ({ to: m[1], at: Number(m[2]) * 1000 }));
-  const last = moves.findIndex((move) => move.to === commit);
-  return last > 0 ? moves[last - 1] : null;
+    .map((m) => ({ to: m[1], at: Number(m[2]) * 1000 }))
+    // The reflog keeps whole seconds, newest first.
+    .find((move) => move.at >= Math.floor(checkedAt / 1000) * 1000 && move.at <= when);
+  return then && then.to !== commit ? then : null;
+}
+
+/**
+ * The files that differ from `commit` (committed since or not, untracked ones too) and were last written before `when` (ms).
+ * The folder was clean when the check passed, so each was changed after it. A deleted file has no time to read and is left out.
+ */
+export function changedBefore(root, commit, when) {
+  const names = [git(root, "diff", "--name-only", "-z", commit), git(root, "ls-files", "--others", "--exclude-standard", "-z")].flatMap((r) => r.out.split("\0")).filter(Boolean);
+  return [...new Set(names)].filter((name) => statSync(path.join(root, name), { throwIfNoEntry: false })?.mtimeMs < when).sort();
 }
 
 /** Why HEAD isn't what this folder would deploy: [] or one line per reason. */

@@ -59,7 +59,7 @@ export function isLaunch(liveSitemap, plan, recorded = false) {
 export function noSitemapProblems(live, plan, recorded = false) {
   const planned = arr(plan?.releases).some((r) => r.n === 1 && isDate(r.liveOn));
   if (live !== null || (!planned && !recorded)) return [];
-  return [`${planned ? "The release plan says this site is live (release 1 has a liveOn)" : "A deploy of this site was recorded (the live tag is on origin)"}, and the live site answers with no sitemap (/sitemap.xml, /sitemap-index.xml, /sitemap_index.xml, or one named in robots.txt), so the build can't be compared with what is live. Put the sitemap back first.`];
+  return [`${planned ? "The release plan says this site is live (release 1 has a liveOn)" : "A deploy of this site was recorded (the git tag live)"}, and the live site answers with no sitemap (/sitemap.xml, /sitemap-index.xml, /sitemap_index.xml, or one named in robots.txt), so the build can't be compared with what is live. Put the sitemap back first.`];
 }
 
 function capProblems(added, launch) {

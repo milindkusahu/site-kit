@@ -1,0 +1,20 @@
+{
+  "slug": "deploy-one-time-limit",
+  "test": "asks the home page and the sitemap at the same time: a site that hangs everywhere costs one time limit, not two",
+  "command": "bunx vitest run test/deploy-check.test.mjs",
+  "expect": "to be less than 1700",
+  "before": "b9dc736ae4c834bcabb37bc7d86aa468f3b0bfc2",
+  "head": "b9dc736ae4c834bcabb37bc7d86aa468f3b0bfc2",
+  "tests": {
+    "test/deploy-check.test.mjs": "262bf7b3ce5c6f66",
+    "test/deploy-fixtures.mjs": "5a2617594afe1874",
+    "test/tmp.mjs": "e0cd3250c1cbd311"
+  },
+  "red": {
+    "code": 1,
+    "line": "AssertionError: expected 2377 to be less than 1700"
+  },
+  "green": 2,
+  "at": "2026-12-24T17:25:51.583Z",
+  "seal": "5d0bfef98209ab7d"
+}

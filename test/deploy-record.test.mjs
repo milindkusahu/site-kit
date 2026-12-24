@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { utimesSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -84,6 +85,43 @@ describe("the tag names the commit that was deployed, never whatever HEAD has be
     const fix = git(dir, "rev-parse", "--short=7", "HEAD");
     const soon = new Date(Date.now() + 5_000).toISOString();
     expect(() => recordDeploy(dir, { deployment: serves(V1, soon) })).toThrow(new RegExp(`HEAD moved from ${checked} \\(the commit deploy-check passed\\) to ${fix} .*Nothing is recorded`));
+    expect(hasTag(remote)).toBe(false);
+  });
+
+  it("refuses when a file was changed after the check and before the live deployment, committed since or not: the fix was uploaded by hand first", () => {
+    const { dir, remote } = site({ "wrangler.jsonc": "{ broken }" });
+    write(dir, { "wrangler.jsonc": "{ fixed }", "new-file.txt": "x" });
+    for (const name of ["wrangler.jsonc", "new-file.txt"]) utimesSync(path.join(dir, name), new Date(Date.now() - 40_000), new Date(Date.now() - 40_000));
+    const uploaded = serves(V1, ago(20_000));
+    const refusal = /2 file\(s\) were changed after deploy-check passed [0-9a-f]{7} and before Cloudflare's live deployment was made at \S+ \(new-file\.txt, wrangler\.jsonc\).*Nothing is recorded/;
+    expect(() => recordDeploy(dir, { deployment: uploaded })).toThrow(refusal);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-m", "the fix that made it work");
+    git(dir, "push");
+    expect(() => recordDeploy(dir, { deployment: uploaded })).toThrow(refusal);
+    expect(hasTag(dir)).toBe(false);
+    expect(hasTag(remote)).toBe(false);
+  });
+
+  it("refuses when HEAD was on another branch while the live deployment was made, also once it is back on the checked commit", () => {
+    const { dir, remote } = site({ "a.txt": "1" });
+    const checked = git(dir, "rev-parse", "--short=7", "HEAD");
+    // The reflog takes its times from the committer date: away 50 s ago, the fix 45 s ago, the upload 20 s ago, back now.
+    const at = (ms, ...args) => {
+      process.env.GIT_COMMITTER_DATE = ago(ms);
+      try {
+        return git(dir, ...args);
+      } finally {
+        delete process.env.GIT_COMMITTER_DATE;
+      }
+    };
+    at(50_000, "checkout", "-q", "-b", "fix");
+    write(dir, { "a.txt": "the fix" });
+    at(45_000, "commit", "-qam", "fix, uploaded from this branch");
+    const fix = git(dir, "rev-parse", "--short=7", "HEAD");
+    git(dir, "push", "-q", "origin", "fix");
+    git(dir, "checkout", "-q", "main");
+    expect(() => recordDeploy(dir, { deployment: serves(V1, ago(20_000)) })).toThrow(new RegExp(`HEAD moved from ${checked} \\(the commit deploy-check passed\\) to ${fix} .*Nothing is recorded`));
     expect(hasTag(remote)).toBe(false);
   });
 

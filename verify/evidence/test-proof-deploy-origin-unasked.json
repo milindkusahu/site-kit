@@ -1,0 +1,20 @@
+{
+  "slug": "deploy-origin-unasked",
+  "test": "a recorded site is never the launch when origin can't be asked: the live tag in this folder counts, and the check refuses with git's reason",
+  "command": "bunx vitest run test/deploy-check.test.mjs",
+  "expect": "expected [] to deeply equal",
+  "before": "b9dc736ae4c834bcabb37bc7d86aa468f3b0bfc2",
+  "head": "b9dc736ae4c834bcabb37bc7d86aa468f3b0bfc2",
+  "tests": {
+    "test/deploy-check.test.mjs": "262bf7b3ce5c6f66",
+    "test/deploy-fixtures.mjs": "5a2617594afe1874",
+    "test/tmp.mjs": "e0cd3250c1cbd311"
+  },
+  "red": {
+    "code": 1,
+    "line": "AssertionError: expected [] to deeply equal [ StringContaining{…}, …(1) ]"
+  },
+  "green": 2,
+  "at": "2026-12-24T17:27:25.402Z",
+  "seal": "05af92d9041a86df"
+}

@@ -1,0 +1,20 @@
+{
+  "slug": "deploy-own-home-no-sitemap",
+  "test": "a site that answers with its own home page and no sitemap isn't the launch, with or without --first-deploy, also with no recorded deploy",
+  "command": "bunx vitest run test/deploy-check.test.mjs",
+  "expect": "expected [] to deeply equal",
+  "before": "b9dc736ae4c834bcabb37bc7d86aa468f3b0bfc2",
+  "head": "b9dc736ae4c834bcabb37bc7d86aa468f3b0bfc2",
+  "tests": {
+    "test/deploy-check.test.mjs": "262bf7b3ce5c6f66",
+    "test/deploy-fixtures.mjs": "5a2617594afe1874",
+    "test/tmp.mjs": "e0cd3250c1cbd311"
+  },
+  "red": {
+    "code": 1,
+    "line": "AssertionError: expected [] to deeply equal [ StringContaining{…} ]"
+  },
+  "green": 2,
+  "at": "2026-12-24T17:24:19.107Z",
+  "seal": "c2539b35c0c32f87"
+}

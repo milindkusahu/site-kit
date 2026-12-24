@@ -379,7 +379,7 @@ describe("a live site that can't be read", () => {
       return made.dir;
     };
     const noSitemap = await runDeployCheck(await live({ "/": page() }), { root: tagged({}, build(["/"])) });
-    expect(noSitemap.problems).toEqual([expect.stringContaining("A deploy of this site was recorded (the live tag is on origin), and the live site answers with no sitemap")]);
+    expect(noSitemap.problems).toEqual([expect.stringContaining("A deploy of this site was recorded (the git tag live), and the live site answers with no sitemap")]);
     const flagged = await runDeployCheck(down, { root: tagged({}, build(LIVE)), firstDeploy: true });
     expect(flagged.problems).toEqual([expect.stringContaining("a deploy of this site was already recorded")]);
     const unread = await runDeployCheck(down, { root: tagged({}, build(LIVE)) });
@@ -390,6 +390,68 @@ describe("a live site that can't be read", () => {
     const launching = await runDeployCheck(origin, { root: site(neverFilled, build([...LIVE, ...many(10)])).dir });
     expect(launching.problems).toEqual([]);
     expect(launching.summary).toContain("the batch rule is off (the launch: the plan's release 1 has no liveOn)");
+  });
+
+  it("a recorded site is never the launch when origin can't be asked: the live tag in this folder counts, and the check refuses with git's reason", async () => {
+    const tagged = () => {
+      const made = site({}, build(["/", "/a/"]));
+      git(made.dir, "tag", "-a", "live", "-m", "live");
+      return made;
+    };
+    const noSitemap = await live({ "/": page() });
+    const gone = tagged();
+    git(gone.dir, "push", "origin", "refs/tags/live");
+    git(gone.dir, "remote", "set-url", "origin", path.join(gone.remote, "no-such-repo"));
+    const unasked = await runDeployCheck(noSitemap, { root: gone.dir });
+    expect(unasked.problems).toEqual([expect.stringContaining("origin can't be asked whether a deploy of this site was recorded (git ls-remote: "), expect.stringContaining("A deploy of this site was recorded (the git tag live), and the live site answers with no sitemap")]);
+    const flagged = await runDeployCheck(down, { root: gone.dir, firstDeploy: true });
+    expect(flagged.problems).toEqual([expect.stringContaining("origin can't be asked"), expect.stringContaining("a deploy of this site was already recorded")]);
+    // The tag was written here and its push failed: origin answers without it, and the site is recorded all the same.
+    const unpushed = await runDeployCheck(noSitemap, { root: tagged().dir });
+    expect(unpushed.problems).toEqual([expect.stringContaining("A deploy of this site was recorded (the git tag live)")]);
+    // No tag anywhere and origin can't be asked: unknown is not "never deployed".
+    const unknown = site({}, build(["/", "/a/"]));
+    git(unknown.dir, "remote", "set-url", "origin", path.join(unknown.remote, "no-such-repo"));
+    expect((await runDeployCheck(noSitemap, { root: unknown.dir })).problems).toEqual([expect.stringContaining("origin can't be asked")]);
+  });
+
+  it("an origin that never answers is refused when git's time is over, and the refusal says how long it waited", async () => {
+    const silent = createServer(() => {});
+    await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const { dir } = site({}, build(LIVE));
+    git(dir, "remote", "set-url", "origin", `http://127.0.0.1:${silent.address().port}/site.git`);
+    process.env.SITE_KIT_GIT_MS = "1500";
+    try {
+      const { problems } = await runDeployCheck(await liveSite(LIVE), { root: dir });
+      expect(problems).toEqual([expect.stringContaining("origin can't be asked whether a deploy of this site was recorded (git ls-remote: no answer in 1.5 s)")]);
+    } finally {
+      delete process.env.SITE_KIT_GIT_MS;
+      silent.closeAllConnections();
+      silent.close();
+    }
+  }, 20_000);
+
+  it("a site that answers with its own home page and no sitemap isn't the launch, with or without --first-deploy, also with no recorded deploy", async () => {
+    const own = async (link) => {
+      const table = {};
+      const origin = await live(table);
+      table["/"] = page(link(origin));
+      return origin;
+    };
+    const { dir } = site({}, build(["/", "/a/"]));
+    const quoted = await own((origin) => `<link rel="canonical" href="${origin}/">`);
+    const plain = await runDeployCheck(quoted, { root: dir });
+    expect(plain.problems).toEqual([expect.stringContaining(`${quoted} answers with this site's own home page (its canonical link names the address) and with no sitemap`)]);
+    expect(plain.problems[0]).toContain("Put a sitemap that lists the live pages at /sitemap.xml first");
+    expect(plain.problems[0]).not.toContain("--first-deploy");
+    const flagged = await runDeployCheck(quoted, { root: dir, firstDeploy: true });
+    expect(flagged.problems).toEqual([expect.stringContaining("--first-deploy is for the launch only"), expect.stringContaining("and with no sitemap")]);
+    // A minifier strips the quotes: the same page, the same answer.
+    const bare = await own((origin) => `<link rel=canonical href=${origin}/>`);
+    expect((await runDeployCheck(bare, { root: dir })).problems).toEqual([expect.stringContaining("and with no sitemap")]);
+    // A page whose canonical link names another site (a parked domain) is still the launch.
+    const parked = await own(() => '<link rel="canonical" href="https://parking.example/">');
+    expect((await runDeployCheck(parked, { root: dir })).problems).toEqual([]);
   });
 
   it("an unknown option is an error, never ignored", async () => {
@@ -418,6 +480,24 @@ describe("a live site that never answers, or never finishes", () => {
     try {
       const { problems } = await runDeployCheck(`http://127.0.0.1:${hanging.address().port}`, { root: site({}, build(LIVE)).dir, timeoutMs: 300 });
       expect(problems).toEqual([expect.stringContaining("/sitemap.xml didn't answer in 0.3 s")]);
+      expect(await ended(hanging)).toBe(0);
+    } finally {
+      hanging.closeAllConnections();
+      hanging.close();
+    }
+  });
+
+  it("asks the home page and the sitemap at the same time: a site that hangs everywhere costs one time limit, not two", async () => {
+    const asked = [];
+    const hanging = createServer((req) => asked.push(req.url));
+    await new Promise((resolve) => hanging.listen(0, "127.0.0.1", resolve));
+    try {
+      const started = Date.now();
+      const { problems } = await runDeployCheck(`http://127.0.0.1:${hanging.address().port}`, { root: site({}, build(LIVE)).dir, timeoutMs: 1000 });
+      const took = Date.now() - started;
+      expect(problems).toEqual([expect.stringContaining("/sitemap.xml didn't answer in 1 s")]);
+      expect(asked.sort()).toEqual(["/", "/sitemap.xml"]);
+      expect(took).toBeLessThan(1700);
       expect(await ended(hanging)).toBe(0);
     } finally {
       hanging.closeAllConnections();

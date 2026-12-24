@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { git, headLeft, isPushed, markRecorded, readChecked } from "./git.mjs";
+import { changedBefore, git, headElsewhere, isPushed, markRecorded, readChecked } from "./git.mjs";
 
 const AGAIN = "If a deploy just went live, it isn't recorded, so the weekly publisher will stop with \"a deploy by hand\".";
 const RERUN = "Run `bunx site-kit deploy-record` again by hand, in this folder on this machine: it records the commit deploy-check passed here, whatever was committed since.";
@@ -60,6 +60,19 @@ function checkedCommit(root) {
   return checked;
 }
 
+// The check passed, the upload failed, and a fix was uploaded by hand: what is live was built from something no check passed.
+// The fix was committed first (HEAD was elsewhere when the deployment was made), or uploaded first (its files are older than the deployment).
+function byHandProblem(root, checked, live) {
+  const short = checked.commit.slice(0, 7);
+  const deployedAt = Date.parse(live.createdOn);
+  const AGAIN_SCRIPT = "Nothing is recorded. Commit and push, then run the site's deploy script again, so the check and the record are for the same commit.";
+  const moved = headElsewhere(root, { commit: checked.commit, checkedAt: Date.parse(checked.at), when: deployedAt });
+  if (moved) return `HEAD moved from ${short} (the commit deploy-check passed) to ${moved.to.slice(0, 7)} at ${new Date(moved.at).toISOString()}, before Cloudflare's live deployment was made (${live.createdOn}): what is live may be built from ${moved.to.slice(0, 7)}, which no check passed. ${AGAIN_SCRIPT}`;
+  const files = changedBefore(root, checked.commit, deployedAt);
+  if (files.length === 0) return null;
+  return `${files.length} file(s) were changed after deploy-check passed ${short} and before Cloudflare's live deployment was made at ${live.createdOn} (${files.slice(0, 5).join(", ")}${files.length > 5 ? ", ..." : ""}): what is live may be built with them, and ${short} doesn't have them. ${AGAIN_SCRIPT}`;
+}
+
 // Is what Cloudflare serves the deploy that followed this check? One passed check covers one deploy, made right after it.
 function staleProblem(root, checked, live) {
   const short = checked.commit.slice(0, 7);
@@ -70,9 +83,8 @@ function staleProblem(root, checked, live) {
   if (/rollback/i.test(live.trigger ?? "")) return `Cloudflare's live deployment is a rollback, so the commit deploy-check passed (${short}) isn't what is live. Nothing is recorded: deploy again to put it live.`;
   if (deployedAt > checkedAt + DEPLOY_WINDOW_MS) return `Cloudflare's live deployment is from ${live.createdOn}, long after deploy-check passed here (${checked.at}): it came from another deploy (another machine, wrangler by hand), not from this check. Record it where it was deployed, or deploy again from here.`;
   if (deployedAt + CLOCK_SLACK_MS < checkedAt) return `Cloudflare's live deployment is from ${live.createdOn}, before deploy-check passed here (${checked.at}): the deploy after the check failed or never ran, so there is nothing new to record. Deploy again. (If a deploy did just succeed, this machine's clock is ahead: set it and deploy again.)`;
-  // The check passed, the upload failed, a fix was committed and uploaded by hand: what is live was built after HEAD moved.
-  const left = headLeft(root, checked.commit);
-  if (left && left.at < deployedAt) return `HEAD moved from ${short} (the commit deploy-check passed) to ${left.to.slice(0, 7)} at ${new Date(left.at).toISOString()}, before Cloudflare's live deployment was made (${live.createdOn}): what is live may be built from ${left.to.slice(0, 7)}, which no check passed. Nothing is recorded. Run the site's deploy script again, so the check and the record are for the same commit.`;
+  const hand = byHandProblem(root, checked, live);
+  if (hand) return hand;
   // The other machine may have recorded since: its tag counts, not the copy this folder last saw.
   git(root, "fetch", "--quiet", "origin", "+refs/tags/live:refs/tags/live");
   const tagged = git(root, "tag", "-l", "--format=%(contents)", "live").out;

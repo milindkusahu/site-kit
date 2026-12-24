@@ -7,7 +7,7 @@ import { locsOf } from "../audit/technical.mjs";
 import { readReleasePlan } from "../plan/held-files.mjs";
 import { addressKey, isAdopted, isDate } from "../plan/util.mjs";
 import { deployProblems, isLaunch, noSitemapProblems, redirectTest, trackingCodes } from "./compare.mjs";
-import { forgetChecked, headProblems, isRecordedLive, noteChecked } from "./git.mjs";
+import { forgetChecked, headProblems, noteChecked, recordedLive } from "./git.mjs";
 
 const SITEMAPS = ["sitemap.xml", "sitemap-index.xml", "sitemap_index.xml"];
 const TEXT_FILE = /\.(html|js|mjs|json|txt)$/;
@@ -103,34 +103,36 @@ export async function liveSitemap(origin) {
   return { paths: [...new Set(urls.filter((u) => bareHost(u) === bareHost(origin)).map((u) => new URL(u).pathname))], skipped };
 }
 
-async function liveHome(origin, launch) {
-  const res = await follow(`${origin}/`);
+function homeBody(res, origin, launch) {
   if (res.status === 200 && res.body.trim() !== "") return res.body;
   if (launch) return "";
   if (res.status === 200) throw new Error(`${origin}/ answered 200 with no readable page (content type "${res.type}"), so its Analytics and verification codes can't be read`);
   throw new Error(`${origin}/ answered ${res.status}, so its Analytics and verification codes can't be read`);
 }
 
-// Is this site's own home page at the address? Its canonical link names the address; a parked domain's page doesn't.
-async function answers(origin) {
-  try {
-    const res = await follow(`${origin}/`);
-    const canonical = /<link[^>]+rel=["']canonical["'][^>]*>/i.exec(res.body)?.[0] ?? "";
-    const href = /href=["']([^"']+)["']/i.exec(canonical)?.[1];
-    return res.status === 200 && Boolean(href) && URL.canParse(href) && bareHost(href) === bareHost(origin);
-  } catch {
-    return false;
-  }
+// Is this site's own home page at the address? Its canonical link names the address (quoted or not); a parked domain's page doesn't.
+function isOwn(res, origin) {
+  const canonical = /<link[^>]+rel=["']?canonical["']?[^>]*>/i.exec(res.body ?? "")?.[0] ?? "";
+  const href = /href=["']?([^"'\s>]+)/i.exec(canonical)?.[1];
+  return res.status === 200 && Boolean(href) && URL.canParse(href) && bareHost(href) === bareHost(origin);
 }
 
-/** What is live: { sitemap, home }, or { unread: why, answers } when the site can't be read. */
+const why = (error) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * What is live: { sitemap, skipped, home, answers }, or { unread: why, answers } when the site can't be read. answers: its own home
+ * page is at the address. The sitemap and the home page are asked at the same time, so a site that hangs costs one time limit.
+ */
 async function readLive(origin, plan, recorded) {
+  const [read, page] = await Promise.allSettled([liveSitemap(origin), follow(`${origin}/`)]);
+  const answers = page.status === "fulfilled" && isOwn(page.value, origin);
+  if (read.status === "rejected") return { unread: why(read.reason), answers };
+  if (page.status === "rejected") return { unread: why(page.reason), answers };
+  const sitemap = read.value?.paths ?? null;
   try {
-    const read = await liveSitemap(origin);
-    const sitemap = read?.paths ?? null;
-    return { sitemap, skipped: read?.skipped ?? [], home: await liveHome(origin, isLaunch(sitemap, plan, recorded)) };
+    return { sitemap, skipped: read.value?.skipped ?? [], home: homeBody(page.value, origin, isLaunch(sitemap, plan, recorded)), answers };
   } catch (error) {
-    return { unread: error instanceof Error ? error.message : String(error), answers: await answers(origin) };
+    return { unread: why(error), answers };
   }
 }
 
@@ -171,9 +173,9 @@ export function servedBy(dir, built) {
 
 // --first-deploy is for the launch only: a site the plan calls live, or one with a sitemap to compare with, never takes it.
 function firstDeployProblems(live, plan, origin, recorded) {
-  if (recorded) return ["--first-deploy is for the launch only, and a deploy of this site was already recorded (the live tag is on origin). Remove the flag."];
+  if (recorded) return ["--first-deploy is for the launch only, and a deploy of this site was already recorded (the git tag live). Remove the flag."];
   if (Array.isArray(plan?.releases) && plan.releases.some((r) => r.n === 1 && isDate(r.liveOn))) return ["--first-deploy is for the launch only, and the release plan says release 1 is live (it has a liveOn). Remove the flag."];
-  if (live.unread && live.answers) return [`--first-deploy is for the launch only, and ${origin} answers with this site's own home page. Remove the flag.`];
+  if (live.answers && !(live.sitemap?.length > 0)) return [`--first-deploy is for the launch only, and ${origin} answers with this site's own home page. Remove the flag.`];
   if (live.sitemap?.length > 0) return [`--first-deploy is for the launch only, and ${origin} is live with ${live.sitemap.length} address(es) in its sitemap. Remove the flag.`];
   return [];
 }
@@ -184,13 +186,20 @@ function unreadProblems(live, origin, firstDeploy, recorded) {
   return [`The live site can't be read (${live.unread}), so this build can't be compared with it. Try again when ${origin} serves its sitemap and home page.${launch}`];
 }
 
+// A site that is live with no sitemap and nothing recorded (every site's first deploy through this check) isn't the launch either:
+// its own home page answers, so pages are live that the build can't be compared with.
+function ownNoSitemapProblems(live, plan, recorded) {
+  if (live.sitemap !== null || !live.answers || noSitemapProblems(null, plan, recorded).length > 0) return [];
+  return [`${live.origin} answers with this site's own home page (its canonical link names the address) and with no sitemap (/sitemap.xml, /sitemap-index.xml, /sitemap_index.xml, or one named in robots.txt), so this isn't the launch, and the pages this build drops can't be found. Put a sitemap that lists the live pages at /sitemap.xml first, the way the live site was uploaded.`];
+}
+
 function compare({ live, dir, plan, root, recorded }) {
   const built = builtSitemap(dir);
   const redirects = path.join(dir, "_redirects");
   const redirected = redirectTest(existsSync(redirects) ? readFileSync(redirects, "utf8") : "");
   const sitemap = live.unread ? null : live.sitemap;
   const { added, problems } = deployProblems({ live: sitemap, built, isBuilt: servedBy(dir, built), redirected, plan, adopted: isAdopted(root), recorded });
-  if (!live.unread) problems.unshift(...noSitemapProblems(sitemap, plan, recorded));
+  if (!live.unread) problems.unshift(...noSitemapProblems(sitemap, plan, recorded), ...ownNoSitemapProblems(live, plan, recorded));
   const codes = trackingCodes(live.home ?? "");
   const lacking = missingCodes(live.home ?? "", dir);
   if (lacking.length > 0) problems.push(`The live home page has Analytics, ads or verification code(s) the build doesn't: ${lacking.join(", ")}. This deploy would remove them. The build reads them from .env.production, which this folder may lack: restore it, then build again.`);
@@ -211,9 +220,10 @@ export async function runDeployCheck(origin, { root = process.cwd(), dist, first
   // A check that refuses, or breaks off (no build), approves nothing: an older note must not let the next deploy-record through.
   if (!publisher) forgetChecked(root);
   const plan = readReleasePlan(root);
-  const recorded = isRecordedLive(root);
-  const live = await readLive(base, plan, recorded);
-  const before = [...unreadProblems(live, base, firstDeploy, recorded), ...(firstDeploy ? firstDeployProblems(live, plan, base, recorded) : [])];
+  const { recorded, unasked } = recordedLive(root);
+  const live = { ...(await readLive(base, plan, recorded)), origin: base };
+  const asking = unasked === null ? [] : [`origin can't be asked whether a deploy of this site was recorded (git ls-remote: ${unasked}), so a first deploy can't be told from a later one, and deploy-record couldn't push the live tag. Try again when origin answers (\`git ls-remote origin\`).`];
+  const before = [...asking, ...unreadProblems(live, base, firstDeploy, recorded), ...(firstDeploy ? firstDeployProblems(live, plan, base, recorded) : [])];
   const head = publisher ? [] : headProblems(root).map((p) => `${p} Commit and push, then deploy again: the deploy is recorded as this commit.`);
   const compared = compare({ live, dir: buildFolder(root, dist), plan, root, recorded });
   const problems = [...before, ...head, ...compared.problems];
