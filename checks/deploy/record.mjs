@@ -96,6 +96,6 @@ export function recordDeploy(root, { env = process.env, deployment = cloudflareD
   must(git(root, "tag", "--force", "-a", "live", checked.commit, "-m", tagMessage({ version: live.version, at: now.toISOString() })), "git tag");
   must(git(root, "push", "--force", "origin", "refs/tags/live"), "The push of the live tag (it is written here, not on GitHub)");
   markRecorded(root, live.version);
-  const moved = git(root, "rev-parse", "HEAD").out === checked.commit ? "" : " HEAD has moved since: the tag is on the commit that was deployed.";
+  const moved = git(root, "rev-parse", "HEAD").out === checked.commit ? "" : " HEAD has moved since: the tag is on the commit deploy-check passed.";
   return `Deploy record: tag live is on ${checked.commit.slice(0, 7)} with Cloudflare version ${live.version}, and pushed.${moved}`;
 }

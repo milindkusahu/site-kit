@@ -3,8 +3,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+// A remote that never answers (ls-remote, fetch, push) must not hold a deploy for ever: git gets 30 seconds, and a prompt for a password counts as no answer.
+export const GIT_MS = 30_000;
+
 export const git = (root, ...args) => {
-  const r = spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
+  const r = spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true, timeout: Number(process.env.SITE_KIT_GIT_MS) || GIT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   return { ok: r.status === 0, out: String(r.stdout ?? "").trimEnd(), err: String(r.stderr ?? r.error?.message ?? "").trim() };
 };
 

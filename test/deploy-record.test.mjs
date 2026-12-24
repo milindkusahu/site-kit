@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createServer } from "node:http";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { noteChecked, readChecked } from "../checks/deploy/git.mjs";
@@ -236,6 +237,25 @@ describe("the deploy worked and the record didn't", () => {
       expect(r.stdout).toContain("Usage: site-kit deploy-record");
     }
   });
+
+  it("gives a remote that never answers 30 seconds, not for ever", async () => {
+    const { dir, remote } = site();
+    const silent = createServer(() => {});
+    await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    git(dir, "remote", "set-url", "--push", "origin", `http://127.0.0.1:${silent.address().port}/site.git`);
+    fakeWrangler(dir, status(V1));
+    try {
+      const started = Date.now();
+      const r = await cli(dir, ["deploy-record"], { SITE_KIT_GIT_MS: "1500" });
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("The push of the live tag");
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(hasTag(remote)).toBe(false);
+    } finally {
+      silent.closeAllConnections();
+      silent.close();
+    }
+  }, 20_000);
 
   it("takes no option", async () => {
     const r = await cli(site().dir, ["deploy-record", "--force"]);

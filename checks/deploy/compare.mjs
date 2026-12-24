@@ -74,7 +74,7 @@ function planProblems(added, plan) {
   const releaseOf = new Map(arr(plan.pages).flatMap((p) => [p.path, ...arr(p.translations)].map((a) => [addressKey(a), p.release])));
   return added.flatMap((address) => {
     const key = addressKey(address);
-    if (held.has(key)) return [`${address} is new in the build, but its release ${releaseOf.get(key)} has no liveOn: a held page got out. Run \`site-kit held\` and build again; it goes live when its release does.`];
+    if (held.has(key)) return [`${address} is new in the build, but its release ${releaseOf.get(key)} has no liveOn: a held page got out. Run \`bunx site-kit held\` and build again; it goes live when its release does.`];
     if (!releaseOf.has(key)) return [`${address} is new in the build and isn't in the release plan. Add it to the plan with its release first.`];
     return [];
   });

@@ -1,81 +1,80 @@
 {
   "step": "Step deploy-check",
-  "round": 3,
-  "commit": "29ccab2",
+  "round": 4,
+  "commit": "d95b8e8",
   "verdict": "fix first",
   "device": "terminal (this step has no page, so no phone or browser run)",
   "viewports": ["terminal, macOS zsh, Node 26, bun run"],
   "findings": [
     {
-      "severity": "high",
+      "severity": "medium",
       "viewport": "terminal",
-      "what": "The upload failed, I fixed the config, committed, and finished the last two steps by hand. deploy-record tagged the commit from before my fix and told me 'the tag is on the commit that was deployed'. It isn't. The weekly publisher would build without my fix.",
-      "evidence": "Temp repo, local remote, stand-in upload and stand-in Cloudflare answer, shown twice (once in real seconds, no shifted clock). deploy-check passed fb1a351 at 16:41:10; '882bfe4 fix the wrangler config' committed and pushed at 16:41:12; uploaded at 16:41:14; deploy-record: 'tag live is on fb1a351 with Cloudflare version 11111111-..., and pushed. HEAD has moved since: the tag is on the commit that was deployed.' [exit 0]. Live is built from 882bfe4. This is what is left of round 2's high finding: an upload made directly, outside the script, is refused only when it is more than 30 minutes after the check or the check was already recorded. README lists it as 'What it can't tell', but the command states the opposite as fact. High because the README's launch steps are run by hand, so on launch day this is the natural way to recover from a failed upload.",
-      "fix": "It can tell: HEAD's reflog has the time HEAD moved (16:41:12) and Cloudflare's created_on is later (16:41:14). When HEAD isn't the checked commit and moved before the live deployment was made, refuse: name both commits and say to run deploy-check again and deploy. Keep the present line for a HEAD that moved after the deployment. Add a test for each order, and correct the README bullet."
+      "what": "GitHub didn't answer, and the check sat there with one line on screen until I ended it myself. Then it said everything was fine.",
+      "evidence": "New since round 3: the check now asks origin for the live tag (`git ls-remote`, isRecordedLive in checks/deploy/git.mjs) with no time limit. Remote = a local server that accepts the connection and never answers: still running at 90 s (first run) and at 201 s (second run), only 'Deploy check: reading ...' printed. It ended only because I ended its git process, and the check then passed [exit 0]. Every deploy asks this question. README: 'Each request gets 30 seconds, then it is ended and the deploy refused.' All 23 site remotes in ~/sites are https://github.com; a real GitHub stall was not reproduced, the server is a stand-in.",
+      "fix": "Give that git call a time limit (spawnSync `timeout`, 30 s or less). When it runs out, do what the next low finding says. The fetch and push in deploy-record have no limit either."
     },
     {
       "severity": "medium",
       "viewport": "terminal",
-      "what": "The check calls a site it has already recorded as live 'the launch', and then lets pages disappear or lets any number of new pages through.",
-      "evidence": "One temp site, deployed and recorded, with its live tag on the remote. (1) /sitemap.xml answers 404, home page 200, build lost /a/ and /b/: 'the live site has no sitemap (the launch)' [exit 0], no flag needed (no release plan in the repo; squarefitimage and fontgeneratorcopy have a plan without releases, which the check treats the same way). (2) Every address answers 503 (also tried: 403): the refusal names --first-deploy, and with it the same build passes, 'the live site didn't answer (the launch, --first-deploy)' [exit 0]. README says the flag 'is refused once the site answers'. (3) docs/silo.json still has \"releases\": [] (the kickoff skill writes that 'until the launch', and a person or session has to date release 1 afterwards): 9 live pages, 10 new ones, passes [exit 0] and the line doesn't say the batch rule was off. Without the empty list the same kind of build is refused. With the empty list a home page that answers 503 also passes, so its codes are never compared. Today gcamapk_io, internzap_in and overlayimageonline_com have the empty list and none has launched its new build, so nothing is wrong there yet.",
-      "fix": "Use the record. A live tag on origin means the site was deployed, so it is never the launch: refuse a missing sitemap and --first-deploy, and keep the batch rule on. With no tag, count any HTTP answer to the home page as an answer, not only a 200. When the batch rule is off, say so and why in the passing line ('batch rule off: the plan's release 1 has no liveOn')."
-    },
-    {
-      "severity": "medium",
-      "viewport": "terminal",
-      "what": "I launch on a domain that still shows the registrar's parking page and there is no way through. Without the flag it refuses, with the flag it refuses, and it tells me to wait until the parking page serves a sitemap.",
-      "evidence": "Local stand-in for a parked domain, two kinds: every address answers 200 with a page, and every address redirects to the home page. Both: 'answered 200 with something that isn't a sitemap ... Try again when <domain> serves its sitemap' [exit 1]. With --first-deploy: '--first-deploy is for the launch of a site that answers nothing, and <domain> answers. Remove the flag.' [exit 1]. New since round 2 (the flag is now refused when the home page answers 200). A stand-in, not a real parked domain; a real site that sends /sitemap.xml to its home page is gcamapk.io (301 to https://gcamapk.io/).",
-      "fix": "Take --first-deploy when the site has no live tag, its plan has no liveOn, and the sitemap addresses answer with a page or a 404 instead of failing. Say it in the refusal: 'if this is a parking page and the site was never live, ...'. A 5xx, a 403 or a timeout stays a refusal."
+      "what": "The upload failed, I changed the config, uploaded by hand to see if it works, and committed once it did. deploy-record tagged the broken commit and told me 'the tag is on the commit that was deployed'. It isn't.",
+      "evidence": "What is left of round 3's high. Shown twice, real seconds. Second run: check passed 27299ae at 17:01:58.664 UTC, wrangler.jsonc edited 17:02:01.742, uploaded 17:02:03.994, '6e4a637 the fix that made it work' committed 17:02:07. deploy-record: 'tag live is on 27299ae ... and pushed. HEAD has moved since: the tag is on the commit that was deployed.' [exit 0], and `git show live:wrangler.jsonc` is the broken config. Run before the commit, with wrangler.jsonc still modified, it tags the same commit and doesn't mention the change. The same wrong tag when the fix was committed and uploaded from a branch and HEAD was back on main before deploy-record ran (shown once): the reflog knows, but only the last move is read. Medium, not high as in round 3: the README now names the uncommitted case, and the tagged commit is the one whose upload failed, so I expect the publisher to stop on it rather than publish something wrong (reasoned, not run).",
+      "fix": "It can tell most of this: the files that differ from the checked commit (`git diff --name-only <commit>`, committed or not) have a modified time between the check and the live deployment. Refuse then, with the same words as for a moved HEAD. For the branch case, ask the reflog where HEAD was when the deployment was made. At the least, say only what is known: 'the tag is on the commit deploy-check passed'."
     },
     {
       "severity": "low",
       "viewport": "terminal",
-      "what": "It tells me to run `site-kit deploy-record` by hand. I type that and get 'command not found'.",
-      "evidence": "`which site-kit` in Milind's zsh: not found; it is only in each site's node_modules/.bin. `bunx site-kit` starts in ~/sites/squarefitimage_com. The bare command is in the deploy-record failure messages, in the launch refusal ('run the steps of the deploy script one by one') and in both README bullets, which are exactly the places where a person types it.",
-      "fix": "Write `bunx site-kit deploy-record` and `bunx site-kit deploy-check ... --first-deploy` in those messages and README lines."
+      "what": "When GitHub can't be reached, a site that was already deployed is 'the launch' again, and a page disappears without a word.",
+      "evidence": "Round 3's medium, still there when origin can't be asked. A recorded site, the live tag also in this folder, /sitemap.xml 404, build lost /b/. Origin reachable: refused. Origin unreachable (a missing path, and a refused connection): 'the live site has no sitemap (the launch)' [exit 0]. With everything 503 and --first-deploy: also [exit 0]. Low because GitHub and the live site have to fail at the same time.",
+      "fix": "Unknown must not count as 'never deployed'. Count the live tag in this folder too, and when origin can't be asked, refuse and give git's reason: deploy-record couldn't push the tag then anyway. Keep a folder with no remote as it is."
     },
     {
       "severity": "low",
       "viewport": "terminal",
-      "what": "When the whole site hangs, I look at one line for a full minute.",
-      "evidence": "Local server that never answers: refused and ended at 60.2 s (30 s for the sitemap, then another 30 s asking whether the home page answers), with nothing printed in between. README: 'Each request gets 30 seconds, then it is ended and the deploy refused.' Down from 301 s, and the refusal and the end now come together.",
+      "what": "A site that has been live for years is called 'the launch' if its sitemap is missing that day, because nothing was recorded yet.",
+      "evidence": "Temp site with its own home page live, no live tag, /sitemap.xml 404, build lost /b/: 'the live site has no sitemap (the launch)' [exit 0]. The same with --first-deploy [exit 0], although the README says the flag is refused when 'the address answers with this site's own home page'. None of the 23 repos in ~/sites with a remote has a live tag today, so this holds for the first deploy of each. Of 11 live sites I read, nine answer /sitemap.xml with 200 and two redirect it (gcamapk.io, internzap.in); none answers 404, so nothing is wrong today.",
+      "fix": "The check already knows whether the home page is the site's own (its canonical link); use that here too. Refuse, or if an old site without any sitemap must get through, say 'no sitemap, so dropped pages were not checked' instead of 'the launch'. Refuse the flag as the README says."
+    },
+    {
+      "severity": "low",
+      "viewport": "terminal",
+      "what": "When the whole site hangs, I still look at one line for a full minute.",
+      "evidence": "Round 3's low, unchanged: 60 s without the flag and 61 s with it, nothing printed in between (30 s for the sitemap, then 30 s for the home page).",
       "fix": "Ask the home page at the same time as the sitemap, or give that second question 5 seconds."
     },
     {
       "severity": "low",
       "viewport": "terminal",
-      "what": "If this machine's clock is wrong, every deploy ends with 'the deploy failed or never ran. Deploy again', and deploying again says the same.",
-      "evidence": "The check's note set 5 minutes ahead, as a fast clock would write it, then an upload that worked: 'Cloudflare's live deployment is from 16:41:16, before deploy-check passed here (16:46:15): the deploy after the check failed or never ran, so there is nothing new to record. Deploy again.' [exit 1]. The slack is 2 minutes.",
-      "fix": "Add one sentence to that message when the deployment is minutes, not days, before the check: 'or this machine's clock is wrong (it says <time>)'."
-    },
-    {
-      "severity": "low",
-      "viewport": "terminal",
-      "what": "A few sentences read wrong.",
-      "evidence": "One dropped page: '/a/ is in the live sitemap ...: this deploy would turn it into 404s'. Not signed in: 'Once that is fixed: Run `site-kit deploy-record`'. deploy-record after a refused check, when nothing was deployed: 'The site is live and this deploy isn't recorded'.",
-      "fix": "'into a 404' for one page; 'Once that is fixed, run'; and 'If you did deploy, it isn't recorded' when no check has passed."
+      "what": "It tells me to run `site-kit held`, and the terminal says command not found.",
+      "evidence": "A held page in the build: 'a held page got out. Run `site-kit held` and build again'. In zsh: 'command not found: site-kit'. The other messages that name a command to type now say `bunx site-kit`; this one (planProblems in checks/deploy/compare.mjs) was missed.",
+      "fix": "`bunx site-kit held`."
     }
   ],
   "suspected": [
-    "The word Cloudflare uses for a rollback made in the dashboard: none of the three sites I read has one in its history (only 'deployment' and 'upload'), and wrangler's source knows 'rollback'. When the live tag already names the restored version, the rollback is refused under either word, which I ran.",
-    "Two machines deploying within the same half hour where the second one's record failed: the first one's deploy-record would take the second one's version for its own. Not run.",
+    "A home page whose canonical link has no quotes (some HTML minifiers strip them) isn't recognised as the site's own, so --first-deploy would be taken there. None of the 11 live home pages I read has one.",
+    "A parking page whose canonical link names the parked domain itself is refused with and without the flag (run with a stand-in; whether a registrar does this wasn't checked).",
     "Windows: neither command was run there (open item 13)."
   ],
-  "round2": {
-    "wrongTag": "Fixed for two machines, the other machine's tag, a dashboard rollback and a later upload made directly (each refused, tag on the remote unchanged). Open for an upload by hand of a new commit within 30 minutes of the check (high finding above).",
-    "hang": "Fixed: 301 s is now 60 s when everything hangs, 30 s when only the sitemap does or its body never ends.",
-    "firstDeploy503": "Fixed for the reported case (sitemap 503, home page 200: refused with and without the flag, and the flag isn't offered). Open when the whole site answers 503 or 403.",
-    "noteAfterNoBuild": "Fixed: the note is gone and deploy-record refuses.",
-    "helpAndArguments": "Fixed: the command list, --help, -h, 'https://', a bare domain, two domains and an unknown option all answer properly.",
-    "pushReason": "Fixed: ssh, https and a server that refuses the tag each show the reason.",
-    "readmeLaunch": "Fixed: the launch is its own bullet, and following it step by step works."
+  "notRun": [
+    "The whole deploy script as one line: the autopilot hook refuses any command with that text, also with a stand-in, so I ran the build, the check, a local folder copy as the upload, and the record one by one. In round 3 the whole line ran with stand-ins.",
+    "A real deploy (open item 11)."
+  ],
+  "accepted": [
+    "A normal deploy during which another session commits in the same folder is now refused by deploy-record, though the right commit is live: 'what is live may be built from 5edc7ef ... Nothing is recorded. Run the site's deploy script again'. It costs a second deploy, says 'may', and is the safe side of the fix for the wrong tag. No change asked."
+  ],
+  "round3": {
+    "high_wrongTag": "Fixed for the reported order (fix committed, then uploaded by hand): refused, both commits named, the tag unchanged, and doing what it says records the right commit. Also right: HEAD moved after the deploy, an amended commit, a separate worktree. Open for a fix uploaded before it was committed (second medium).",
+    "medium_recordedSiteAsLaunch": "Fixed in all three cases (missing sitemap, everything 503 or 403 with the flag, a plan with an empty releases list) while origin answers. Open when origin can't be reached (first low).",
+    "medium_parkedDomain": "Fixed: a 200 page everywhere, everything redirected home, 403 everywhere and nothing listening all launch with --first-deploy, and the refusal without it says how.",
+    "low_commandNotFound": "Fixed except for `site-kit held`.",
+    "low_60sSilence": "Not changed.",
+    "low_fastClock": "Fixed: the message names the clock.",
+    "low_wording": "Fixed: 'into a 404', 'Once that is fixed, run', 'If a deploy just went live, it isn't recorded'."
   },
   "passed": [
-    "Unchanged builds pass against the live squarefitimage.com, nonogramstoday.com, morsecodeconvert.com, fontgeneratorcopy.com and mergeimagesonline.com (temp clones, 0.9 to 4.4 s); nonogramstoday.com also with http:// and www.",
-    "quickvideocutter.com's local build: one problem naming its 16 missing pages, where round 1 printed 16 paragraphs. gcamapk.io: refused for the one verification code. 40 invented pages on squarefitimage.com: refused.",
-    "internzap.in's own sitemap took over 30 s once, then 2 to 4 s: the check refused, said why and didn't offer the flag.",
-    "The whole script line with stand-ins: launch step by step, second deploy, record again by hand after more commits (still the deployed commit), and the publisher's flag (no tag, exit 0).",
-    "The real deployment status Cloudflare returns for three sites (read-only) has every field deploy-record reads: version_id, created_on, workers/triggered_by.",
-    "test/deploy-check.test.mjs and test/deploy-record.test.mjs: 71 of 71 pass. Nothing was deployed, and no tag or note was written in any real repo."
+    "Unchanged builds pass against the live squarefitimage.com, nonogramstoday.com, morsecodeconvert.com, fontgeneratorcopy.com and mergeimagesonline.com (temp clones, 0.8 to 1.3 s).",
+    "A launch step by step, the deploy after it, and the batch rule from then on, also with the publisher's flag.",
+    "A page removed with a redirect passes; without one, or with a rule from an address to itself, it is refused by name. A dirty folder and an unpushed commit are refused.",
+    "Rollback, not signed in, no address, a bare domain and a misspelt option each say what is wrong.",
+    "test/deploy-check.test.mjs and test/deploy-record.test.mjs: 74 of 74 pass. Nothing was deployed, and no tag or note was written in any real repo."
   ]
 }
