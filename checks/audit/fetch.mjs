@@ -1,5 +1,17 @@
+const causeOf = (error) => error.cause?.code ?? error.message;
+
+// On a big site the audit works for a while between two requests, and the server closes the idle connection meanwhile. The next request then ends in ECONNRESET, so it gets one more try, on a new connection.
+async function request(url, triesLeft = 1) {
+  try {
+    return await fetch(url, { redirect: "manual", headers: { "User-Agent": "workflow-site-audit" } });
+  } catch (error) {
+    if (triesLeft > 0 && causeOf(error) === "ECONNRESET") return request(url, triesLeft - 1);
+    throw new Error(`No answer from ${url}: ${causeOf(error)}`, { cause: error });
+  }
+}
+
 export async function fetchRaw(url) {
-  const response = await fetch(url, { redirect: "manual", headers: { "User-Agent": "workflow-site-audit" } });
+  const response = await request(url);
   const location = response.headers.get("location");
   const type = response.headers.get("content-type") ?? "";
   const body = type.includes("text") || type.includes("xml") || type.includes("json") ? await response.text() : "";
