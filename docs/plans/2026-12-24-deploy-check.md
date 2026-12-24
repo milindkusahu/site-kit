@@ -68,3 +68,7 @@ Unit tests for each rule and each line above, then one site: `cf:deploy --dry-ru
 ## After it ships
 
 Each site's `cf:deploy` gets the two commands when it adopts held pages (claude-workflow's plan, "Adopting held pages in a site"), and the Astro template gets them in the same release.
+
+## Where the work is (2026-12-24)
+
+Not released. The two commands, their tests and the README section are on the branch `deploy-check` (pushed, 3.6.0 in its `package.json`); `main` has none of it. That branch's copy of this plan says what was proved, and its `docs/OPEN-ITEMS.md` item 14 lists what the product-judge still wants fixed before the release. Continue there (`git checkout deploy-check`, then merge `main` into it), never start again from `main`.
