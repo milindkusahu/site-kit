@@ -112,6 +112,29 @@ async function batches() {
   return results.some((r) => r.problems.length > 0) ? 1 : 0;
 }
 
+async function deployCheck() {
+  const { runDeployCheck } = await kitModule("checks/deploy/check.mjs");
+  const usage = "Usage: site-kit deploy-check https://<domain> [--dist <folder>] [--first-deploy]  (in cf:deploy, after the build and before the deploy)";
+  const dist = rest.includes("--dist") ? distFor(rest) : undefined;
+  const origins = rest.filter((a) => /^https?:\/\//.test(a));
+  const unknown = rest.filter((a) => !origins.includes(a) && a !== "--dist" && a !== dist && a !== "--first-deploy");
+  if (origins.length !== 1 || unknown.length > 0) throw new Error(unknown.length > 0 ? `Unknown option ${unknown[0]}. ${usage}` : usage);
+  const { problems, summary } = await runDeployCheck(origins[0], { dist, firstDeploy: rest.includes("--first-deploy") });
+  if (problems.length > 0) {
+    process.stderr.write(`Deploy refused: ${problems.length} problem(s). Nothing was deployed.\n${problems.map((p) => `  ${p}`).join("\n")}\n`);
+    return 1;
+  }
+  process.stdout.write(`Deploy check: ${summary}.\n`);
+  return 0;
+}
+
+async function deployRecord() {
+  if (rest.length > 0) throw new Error(`Unknown option ${rest[0]}. Usage: site-kit deploy-record  (in cf:deploy, after the deploy)`);
+  const { recordDeploy } = await kitModule("checks/deploy/record.mjs");
+  process.stdout.write(`${recordDeploy(process.cwd())}\n`);
+  return 0;
+}
+
 async function secrets() {
   const { scanRepo } = await kitModule("checks/secrets.mjs");
   const findings = scanRepo(process.cwd());
@@ -237,6 +260,8 @@ const COMMANDS = {
   audit: { run: audit, help: "<base-url> [--launch]  crawl a running build: technical, on-page, content, security headers" },
   held: { run: held, help: "write src/lib/seo/held.json: the paths whose release has no liveOn yet (from docs/silo.json or docs/releases.json). Run before every build" },
   releases: { run: releases, help: "init https://<domain>  make docs/releases.json for a site with no silo.json: every live address is release 1" },
+  "deploy-check": { run: deployCheck, help: "https://<domain> [--dist <folder>] [--first-deploy]  in cf:deploy after the build: refuse a deploy that adds more than a batch or an unplanned or held page, drops a live address, or lacks a live Analytics or verification code" },
+  "deploy-record": { run: deployRecord, help: "in cf:deploy after the deploy: write and push the git tag live on HEAD with the Cloudflare version that is live" },
   batches: { run: batches, help: "[--only N]  for each later release, build the site as it will be that day, then audit it and run the unit tests (batches in site-kit.config.json)" },
   cwv: { run: () => asScript("checks/cwv.mjs").then(() => process.exitCode ?? 0), help: "<base-url> [/path ...]  Lighthouse median of 3, mobile and desktop budgets" },
   words: { run: () => asScript("checks/words.mjs").then(() => process.exitCode ?? 0), help: "<url> [url ...]  render each competitor page and count its copy the way content/tool-length does (for a brief's wordCount)" },
@@ -252,7 +277,7 @@ const COMMANDS = {
 
 function usage() {
   const version = JSON.parse(readFileSync(kitFile("package.json"), "utf8")).version;
-  const lines = Object.entries(COMMANDS).map(([name, c]) => `  ${name.padEnd(10)} ${c.help}`);
+  const lines = Object.entries(COMMANDS).map(([name, c]) => `  ${name.padEnd(14)} ${c.help}`);
   process.stdout.write(`site-kit ${version}\n\nUsage: site-kit <command> [args]\n\n${lines.join("\n")}\n`);
 }
 

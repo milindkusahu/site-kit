@@ -14,7 +14,7 @@ The code every Next.js and Astro site of mine shares, kept in one place. Fix a b
 | Playwright | `@milindkusahu/site-kit/playwright/{steps,homepage,fixtures,layout,gestures,files,touch}` | Feature steps, the above-the-fold and no-ad-near-the-tool tests, `playwright/layout` (1.24.0+: `unevenSiblings(page, { tolerance })`, below), `playwright/gestures` (1.35.0+: `swipe(page, from, by)`; 1.45.0+: `pinch` and `androidBack`, below), `playwright/files` (1.45.0+: what a download really holds, below), `playwright/touch` (3.2.0+: `touchTargets(page)`, thumb-sized controls at 360 x 663, below), and a `test` that answers every GA4 hit with a 204 so test runs never reach Google Analytics (`GA_HIT`, `answerHit` for a test that inspects hits itself) |
 | Audit | `@milindkusahu/site-kit/audit` | The crawler behind `site-kit audit` |
 | Markdown Worker | `dist/agent/worker.js`, `site-kit markdown` | Serves a Markdown copy of each page to agents that ask for it (see below) |
-| CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `ci-budget`, `audit`, `cwv`, `ui`, `words`, `assets`, `og`, `markdown`, `redirects`, `indexnow`, `headers` |
+| CLI | `site-kit <command>` | `rules`, `plan`, `deps`, `secrets`, `ci-budget`, `audit`, `cwv`, `ui`, `words`, `assets`, `og`, `markdown`, `redirects`, `indexnow`, `headers`, `deploy-check`, `deploy-record` |
 
 Run `bunx site-kit` in a project for the full command list.
 
@@ -309,6 +309,38 @@ A page is held while its release (2 or later) has no `liveOn`: finished, checked
 - **One address.** Paths are compared through one key (`addressKey`; `keyOf` in `seo/held`): no query or hash, percent-decoded, one leading slash, no trailing slash. `/old-live` in a lock file and `/old-live/` in the plan are one address (and a plan that puts it in a later release fails), `/café/` and `/caf%C3%A9/` are one page.
 - **What the audit looks for.** A held page's address in `http`, `https`, `www`, protocol-relative, relative and percent-encoded form and in other casing; its `/index.html`, `/index.md`, `.html`, `.md` and slashless forms answered (after a redirect too, unless the chain ends in a 404); its slug alone as a whole value in a JSON data file or search index, or in a script's array or object that also holds slugs or paths of live pages (a route list; a heuristic that matches quotes and brackets, so a list built in pieces isn't seen, and a word list or sentence is left alone) (top-level pages whose slug is 5+ characters; never in prose, `.md`, `.txt`, `llms.txt` or a script, where "community" or "guide" is an ordinary word); its full path (`es/about`, `es-about`, `es_about`) in a file name; its names in alt, aria-label and title attributes as well as headings. A file that is a live page's own copy (`about/index.md` for the live `/about/`) is never reported.
 
+
+## The deploy check (3.6.0+)
+
+Two commands around the deploy, so every deploy is compared with the live site and recorded: a session's, one by hand in a terminal, and the weekly publisher's.
+
+```json
+"cf:deploy": "bun run build && site-kit deploy-check https://<domain> && wrangler deploy && site-kit deploy-record"
+```
+
+**`site-kit deploy-check https://<domain> [--dist <folder>]`** runs after the build and refuses the deploy (exit 1, one line per problem) when:
+
+- **The build adds more than a batch.** More than `RELEASE_CAP` (6) addresses the live sitemap doesn't have, translations counted. The launch is exempt: the live site answers with no sitemap, or the plan's release 1 has no `liveOn`. An address in the plan's `liveFrom` list (a site moved from another platform) never counts as new.
+- **The build adds an unplanned or held page** (only on a site that has adopted held pages): a new address that no release names, or whose release has no `liveOn`.
+- **The build drops a live address.** An address in the live sitemap, or in the plan's `liveFrom` list, that the build doesn't serve and `_redirects` doesn't send elsewhere. This is the deploy from a folder that hasn't pulled the newest `liveOn`. In a static build the files decide (`/page/index.html`, `/page.html`, or the file itself), so a sitemap entry with no file behind it fails; where a Worker renders the pages (no `index.html`, or the adapter's `_worker.js`) the build's sitemap decides. A page's own trailing-slash rule (`/page /page/ 301`) is not a redirect away. A page removed on purpose needs a redirect in `_redirects` (exact, `*` and `:name` rules are read); there is no flag for it.
+- **The build lacks a live code.** A `GTM-…`, `G-…` or `ca-pub-…` ID, or the content of a `google-site-verification`, `msvalidate.01`, `yandex-verification`, `p:domain_verify` or `facebook-domain-verification` meta tag, that the live home page has and no built text file does (`.html`, `.js`, `.mjs`, `.json`, `.txt`; beside `dist/client`, the server code too). Usually the folder has no `.env.production`.
+- **HEAD isn't what gets deployed.** Uncommitted changes (untracked files too), or a commit no remote branch has. `deploy-record` would refuse to record such a deploy after it went live, so the check says it before. Skipped with `SITE_KIT_PUBLISHER=1` (the publisher's checkout is a detached HEAD with `docs/` from main).
+
+It reads the live sitemap as the audit does (`/sitemap.xml`, one level of index, redirects followed). When `/sitemap.xml` is a 404 or a page, it reads the sitemap `robots.txt` names (a WordPress site before its move). A child sitemap the live index names that is a 404 or a page lists nothing and is named in the result; one that fails (a 5xx) stops the check. The build folder is `--dist`, else the first of `dist`, `dist/client` and `out` that holds a sitemap. When the live site can't be read at all the deploy is refused. `--first-deploy` lets the launch through, and only the launch: it is refused when the live site has a sitemap with addresses, or the plan's release 1 has a `liveOn`. An unknown option is an error.
+
+**`site-kit deploy-record`** runs after a deploy that succeeded. It asks Cloudflare which version is live (`wrangler deployments status --json`, from the site's `node_modules/.bin`, else `bunx`), writes the annotated git tag `live` on `HEAD` and pushes it to `origin` with force. The tag's message is what the publisher reads:
+
+```
+live
+
+cloudflare-version: <version id>
+recorded: <ISO time>
+by: deploy
+```
+
+- It refuses (exit 1, no tag) a dirty tree, an unpushed commit, a folder that isn't a git repository, and a gradual deployment (two versions live). The site is live by then, so the message says what to do: commit, push and deploy again, or finish the gradual deployment and run `site-kit deploy-record` again.
+- When the push of the tag fails (no network), the tag is written locally and the message says to run `site-kit deploy-record` again by hand, before anything else is committed there: it tags `HEAD`.
+- With `SITE_KIT_PUBLISHER=1` it prints the version, writes no tag and always exits 0: the publisher writes the tag itself after its own checks, and would read a failure here as a failed deploy.
 
 ## Upgrading to 3.0.0
 

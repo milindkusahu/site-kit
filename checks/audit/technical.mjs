@@ -21,7 +21,7 @@ export async function checkRobots(ctx) {
 
 const LOC = /<loc>\s*([^<\s]+)\s*<\/loc>/g;
 
-function locsOf(xml) {
+export function locsOf(xml) {
   return [...xml.matchAll(LOC)].map((m) => m[1]);
 }
 
