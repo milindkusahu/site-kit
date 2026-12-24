@@ -3,7 +3,7 @@ import path from "node:path";
 import { brands, checkAiInputs } from "./ai-inputs.mjs";
 import { checkBrief, checkEntitySchema, checkExternalLinks, checkInternalLinkNearTop, checkMedia, checkSemantics } from "./content.mjs";
 import { fetchRaw, follow, isPreviewHost, makeMapper } from "./fetch.mjs";
-import { isNoindex, parsePage } from "./html.mjs";
+import { isNoindex, langOf, parsePage } from "./html.mjs";
 import { checkImageRules } from "./images.mjs";
 import { checkAds, checkCopy, checkDuplicates, checkHeadings, checkImages, checkLinks, checkNearDuplicateTitles, checkParagraphs, checkPlaceholders, checkTitleAndDescription } from "./onpage.mjs";
 import { auditConfig, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
@@ -79,7 +79,7 @@ async function crawl(ctx, seeds) {
     if (!res.type.includes("html") || processed.has(res.url)) continue;
     processed.add(res.url);
     const { root, main } = parsePage(res.body);
-    const page = { url: res.url, html: res.body, root, main };
+    const page = { url: res.url, html: res.body, root, main, lang: langOf({ root }) };
     pages.push(page);
     for (const link of linksOf(page, ctx.mapper)) {
       if (link !== page.url) inbound.set(link, new Set([...(inbound.get(link) ?? []), page.url]));

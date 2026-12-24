@@ -1,5 +1,6 @@
 import { DEFAULTS, lengthLimits, paragraphLimits } from "../../bin/config.mjs";
 import { headings, mainText, meta, NOT_PROSE, paragraphElements, paragraphs, wordCount } from "./html.mjs";
+import { languageWords } from "./language.mjs";
 
 export const STOCK_PHRASES = [
   "in today's digital world",
@@ -63,23 +64,24 @@ function titleWords(title) {
 }
 
 // "a" stays an operand so "A vs B" keeps its direction; every other stop word and question word is not.
-const isContent = (w) => Boolean(w) && (w === "a" || !(STOP_WORDS.has(w) || ["como", "cómo"].includes(w)));
+const isContent = (w, local) => Boolean(w) && (w === "a" || !(STOP_WORDS.has(w) || local.stop.has(w) || ["como", "cómo"].includes(w)));
 
 /**
  * The last direction word with a content word on both sides, as "from>to". A leading "how to" or
  * "cómo" has a question word beside it, so it is skipped: "how to convert png to jpg" reads png>jpg.
  */
-function directionOf(words) {
+function directionOf(words, local) {
   for (let i = words.length - 2; i > 0; i -= 1) {
-    if (DIRECTION.has(words[i]) && isContent(words[i - 1]) && isContent(words[i + 1])) return `${words[i - 1]}>${words[i + 1]}`;
+    if ((DIRECTION.has(words[i]) || local.direction.has(words[i])) && isContent(words[i - 1], local) && isContent(words[i + 1], local)) return `${words[i - 1]}>${words[i + 1]}`;
   }
   return "";
 }
 
-export function titleKey(title) {
+export function titleKey(title, lang = "") {
+  const local = languageWords(lang);
   const words = titleWords(title);
-  const set = [...new Set(words.filter((w) => !STOP_WORDS.has(w)))].sort();
-  return `${set.join(" ")}|${directionOf(words)}`;
+  const set = [...new Set(words.filter((w) => !STOP_WORDS.has(w) && !local.stop.has(w)))].sort();
+  return `${set.join(" ")}|${directionOf(words, local)}`;
 }
 
 /** The trailing " | Brand" segment shared by at least two titles and half of them, or "". */
@@ -104,7 +106,7 @@ export function checkNearDuplicateTitles(ctx, pages) {
   const brand = sharedBrand(titled.map((p) => p.title));
   const seen = new Map();
   for (const p of titled) {
-    const key = titleKey(withoutBrand(p.title, brand));
+    const key = titleKey(withoutBrand(p.title, brand), p.lang);
     const first = seen.get(key);
     if (!first) seen.set(key, p);
     else if (first.title !== p.title) ctx.fail("onpage/near-duplicate-title", p.url, `Title has the same words as ${first.url}: "${p.title}" and "${first.title}". Give each page its own search intent.`);

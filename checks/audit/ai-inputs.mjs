@@ -1,4 +1,5 @@
 import { headings, mainText } from "./html.mjs";
+import { languageWords } from "./language.mjs";
 
 /** Qualifiers that a searcher adds but a page need not repeat to answer the query. */
 const SKIP = new Set("a an and are best can copy do does for free from get how i in is it me my of on online or paste show site the to tool top use website what when where which why with you your".split(" "));
@@ -8,18 +9,19 @@ const SYNONYMS = { ig: "instagram", insta: "instagram", fb: "facebook", biograph
 export const KEYWORDS_CHECKED = 10;
 
 const stem = (word) => word.replace(/(ies)$/, "y").replace(/(es|s)$/, "");
-export function words(text) {
+export function words(text, lang = "") {
+  const { stop, filler } = languageWords(lang);
   const raw = String(text).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).map((w) => SYNONYMS[w] ?? w);
-  return [...new Set(raw.filter((w) => w.length > 1 && !SKIP.has(w)).map(stem))];
+  return [...new Set(raw.filter((w) => w.length > 1 && !SKIP.has(w) && !stop.has(w) && !filler.has(w)).map(stem))];
 }
-const topic = (text) => words(text).filter((w) => !GENERIC.has(w));
+const topic = (text, lang) => words(text, lang).filter((w) => !GENERIC.has(w));
 
 const covers = (need, have) => need.every((w) => have.has(w));
 
 /** The silo page whose own query is inside this phrase, other than this page: the phrase is that page's to answer. */
-function ownerOf(phrase, silo, self) {
-  const have = new Set(words(phrase));
-  return (silo?.pages ?? []).find((p) => p.path !== self && p.primaryQuery && topic(p.primaryQuery).length > 0 && covers(topic(p.primaryQuery), have)) ?? null;
+function ownerOf(phrase, silo, self, lang) {
+  const have = new Set(words(phrase, lang));
+  return (silo?.pages ?? []).find((p) => p.path !== self && p.primaryQuery && topic(p.primaryQuery, lang).length > 0 && covers(topic(p.primaryQuery, lang), have)) ?? null;
 }
 
 /** A competitor's brand (the first label of its domain) in a keyword makes it that site's navigational query. */
@@ -44,12 +46,12 @@ export function checkAiInputs(ctx, page, brief, { silo = null, waived = {}, path
   const ai = brief.aiInputs;
   if (!ai) return;
   const self = brief.path;
-  const text = new Set(words(mainText(page.main)));
-  const heads = headings(page.main).filter((h) => h.level === 2 || h.level === 3).map((h) => new Set(words(h.text)));
+  const text = new Set(words(mainText(page.main), page.lang));
+  const heads = headings(page.main).filter((h) => h.level === 2 || h.level === 3).map((h) => new Set(words(h.text, page.lang)));
   const links = internalPaths(page, pathOf);
   const answered = (phrase) => {
-    const need = words(phrase);
-    const owner = ownerOf(phrase, silo, self);
+    const need = words(phrase, page.lang);
+    const owner = ownerOf(phrase, silo, self, page.lang);
     if (owner) return links.has(owner.path) || covers(need, text);
     return covers(need, text) || heads.some((h) => covers(need, h));
   };
@@ -57,8 +59,8 @@ export function checkAiInputs(ctx, page, brief, { silo = null, waived = {}, path
     if (!waived[`ai.fanOut.${query}`] && !answered(query)) ctx.fail("content/ai-fanout", page.url, `An AI answer asked "${query}", and this page neither covers it nor links to the page that does.`);
   }
   const ranked = ai.rankedKeywords ?? [];
-  const mine = new Set(topic(brief.primaryQuery ?? ""));
-  const relevant = (keyword) => !keyword.toLowerCase().split(/\W+/).some((w) => brand.has(w)) && (mine.size === 0 || topic(keyword).some((w) => mine.has(w)));
+  const mine = new Set(topic(brief.primaryQuery ?? "", page.lang));
+  const relevant = (keyword) => !keyword.toLowerCase().split(/\W+/).some((w) => brand.has(w)) && (mine.size === 0 || topic(keyword, page.lang).some((w) => mine.has(w)));
   const keywords = [...ranked].filter((k) => relevant(k.keyword)).sort((a, b) => b.volume - a.volume).slice(0, KEYWORDS_CHECKED);
   for (const { keyword, volume } of keywords) {
     if (!waived[`ai.keyword.${keyword}`] && !answered(keyword)) ctx.fail("content/ai-keyword", page.url, `The top pages also rank for "${keyword}" (${volume}/mo), and this page neither covers it nor links to the page that does.`);

@@ -1,3 +1,5 @@
+import { languageWords } from "./language.mjs";
+
 // Content block kinds a page can have. The workflow plugin's serp-semantics.mjs counts them on the pages that rank
 // (from their headings and, when measured in a browser, their structure); the audit finds them on ours. One
 // definition for both, so a brief never asks for a block the audit can't see.
@@ -12,11 +14,12 @@ export const BLOCKS = {
   tabs: { say: "tabs that switch the styles or examples (a tab gallery)", selector: "[role=tablist]", min: 1 },
 };
 
-/** Kinds present, from heading texts and element counts per kind (counts[kind] is compared with that kind's min). */
-export function detectBlocks({ headings = [], counts = {} }) {
+/** Kinds present, from heading texts (in English or the page's language) and element counts per kind (counts[kind] is compared with that kind's min). */
+export function detectBlocks({ headings = [], counts = {}, lang = "" }) {
+  const local = languageWords(lang).blocks;
   return Object.keys(BLOCKS).filter((kind) => {
     const block = BLOCKS[kind];
-    if (block.heading && headings.some((h) => block.heading.test(h.trim()))) return true;
+    if ([block.heading, local[kind]].some((re) => re && headings.some((h) => re.test(h.trim())))) return true;
     return block.min !== undefined && (counts[kind] ?? 0) >= block.min;
   });
 }

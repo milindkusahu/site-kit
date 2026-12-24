@@ -1,23 +1,25 @@
 import { BLOCKS, countBlocks, detectBlocks } from "./blocks.mjs";
 import { headings, jsonLd, mainText, NOT_CONTENT, walkJson, wordCount } from "./html.mjs";
+import { languageWords } from "./language.mjs";
 
 const STOP = new Set("a an and are can do does for how i in is it my of on or the to what when where which why with you your".split(" "));
 
-function tokens(text) {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((t) => t && !STOP.has(t));
+function tokens(text, lang) {
+  const local = languageWords(lang).stop;
+  return text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((t) => t && !STOP.has(t) && !local.has(t));
 }
 
-function overlap(question, heading) {
-  const q = new Set(tokens(question));
+function overlap(question, heading, lang) {
+  const q = new Set(tokens(question, lang));
   if (q.size === 0) return 0;
-  const h = new Set(tokens(heading));
+  const h = new Set(tokens(heading, lang));
   return [...q].filter((t) => h.has(t)).length / q.size;
 }
 
 export function checkBrief(ctx, page, brief) {
   const heads = headings(page.main).filter((h) => h.level === 2 || h.level === 3);
   for (const { q } of brief.questions ?? []) {
-    if (!heads.some((h) => overlap(q, h.text) >= 0.6)) ctx.fail("content/question", page.url, `No h2 or h3 answers the brief's question: "${q}"`);
+    if (!heads.some((h) => overlap(q, h.text, page.lang) >= 0.6)) ctx.fail("content/question", page.url, `No h2 or h3 answers the brief's question: "${q}"`);
   }
   const lean = page.type === "tool" || page.type === "home";
   if (!lean && page.copy.words < (brief.minWords ?? 0)) ctx.fail("content/depth", page.url, `${page.copy.words} words, the brief's floor is ${brief.minWords} (median competitor depth).`);
@@ -121,7 +123,7 @@ export function checkSemantics(ctx, page, brief, waived = {}) {
   if (!s) return;
   const text = mainText(page.main);
   const heads = headings(page.main).filter((h) => h.level === 2 || h.level === 3).map((h) => h.text);
-  const kinds = detectBlocks({ headings: heads, counts: countBlocks(page.main) });
+  const kinds = detectBlocks({ headings: heads, counts: countBlocks(page.main), lang: page.lang });
   const skip = (kind, item) => Boolean(waived[`semantics.${kind}.${item}`]);
   for (const term of s.terms ?? []) {
     if (!skip("term", term) && !entityPattern(term).test(text)) ctx.fail("content/serp-term", page.url, `Term "${term}" is on 3+ of the top 5 pages and missing from this one.`);
@@ -130,7 +132,7 @@ export function checkSemantics(ctx, page, brief, waived = {}) {
     if (!skip("entity", name) && !entityPattern(name).test(text)) ctx.fail("content/serp-entity", page.url, `Entity "${name}" is on 3+ of the top 5 pages and missing from this one.`);
   }
   for (const heading of s.headings ?? []) {
-    if (!skip("heading", heading) && !heads.some((h) => overlap(heading, h) >= 0.6)) ctx.fail("content/serp-heading", page.url, `No h2 or h3 covers "${heading}", a section 3+ of the top 5 pages have.`);
+    if (!skip("heading", heading) && !heads.some((h) => overlap(heading, h, page.lang) >= 0.6)) ctx.fail("content/serp-heading", page.url, `No h2 or h3 covers "${heading}", a section 3+ of the top 5 pages have.`);
   }
   for (const kind of s.blocks ?? []) {
     if (skip("block", kind)) continue;
