@@ -1,0 +1,1 @@
+{ "step": "Step deploy-check", "round": 1, "briefSha": "6333f9f15bff5750", "tree": "d31a321d847b8e0f", "verdict": "approve", "blocking": [], "suspected": ["A live home page served without a text content-type reads as empty, so its codes are not compared (real sites send text/html; seen only with my bare test server)."] }

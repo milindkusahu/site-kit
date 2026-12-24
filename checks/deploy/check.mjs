@@ -87,8 +87,9 @@ export async function liveSitemap(origin) {
 
 async function liveHome(origin, launch) {
   const res = await follow(`${origin}/`);
-  if (res.status === 200) return res.body;
+  if (res.status === 200 && res.body.trim() !== "") return res.body;
   if (launch) return "";
+  if (res.status === 200) throw new Error(`${origin}/ answered 200 with no readable page (content type "${res.type}"), so its Analytics and verification codes can't be read`);
   throw new Error(`${origin}/ answered ${res.status}, so its Analytics and verification codes can't be read`);
 }
 

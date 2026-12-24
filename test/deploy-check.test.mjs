@@ -291,6 +291,11 @@ describe("a live site that can't be read", () => {
     expect((await runDeployCheck(origin, { root: site({}, build(LIVE)).dir })).problems[0]).toContain("answered 503");
   });
 
+  it("refuses when the live home page answers 200 with nothing readable (no text content type): no codes found must not mean none are there", async () => {
+    const origin = await liveSite(LIVE, { routes: () => ({ "/": { body: page('<meta name="google-site-verification" content="goog-token">'), type: "application/octet-stream" } }) });
+    expect((await runDeployCheck(origin, { root: site({}, build(LIVE)).dir })).problems).toEqual([expect.stringContaining("answered 200 with no readable page")]);
+  });
+
   it("--first-deploy lets the launch through", async () => {
     const r = await cli(site({}, build([...LIVE, ...many(20)])).dir, ["deploy-check", down, "--first-deploy"]);
     expect(r.stderr).toBe("");
