@@ -2,6 +2,17 @@
 
 Part 3 of Milind's plan of 2026-12-24 to build every page now and publish a few each week (claude-workflow, `docs/plans/2026-12-24-build-now-publish-weekly.md`, "3. The rules" and the lines marked **[3]** under "What can go wrong"). Parts 1 (held pages, site-kit 3.5.0) and 2 (the weekly publisher, `publish.mjs` in claude-workflow 1.24.0) are built. This part is not, and the publisher can't run on any site without it: it reads the record this command writes.
 
+**Built 2026-12-24** in site-kit 3.6.0 (`checks/deploy/`, README "The deploy check"). Proof: 51 tests, each rule broken in turn to see a test fail (42 of 43 changes caught; the 43rd, `git tag` without `-a`, writes the same annotated tag). On squarefitimage.com (a clone at `origin/main`, built, against the live site): unchanged it passes ("21 address(es), 0 new; all 21 live address(es) are built or redirected; 4 live code(s) are in the build"), with `dist/3000x3000` deleted it refuses and names `/3000x3000/`, and with the tag ID taken out of the built files it refuses and names it. Read-only runs from the folders of nonogramstoday.com and morsecodeconvert.com pass; from gcamapk_io's folder the run reports no dropped address and no cap, only its uncommitted files and one verification code the live WordPress page has and the build lacks. Still open: `deploy-record` on a real deploy, the template and the sites, Windows (`docs/OPEN-ITEMS.md` 11 to 13).
+
+Added while building, each from a real run:
+
+- **HEAD is checked before the deploy too.** `deploy-record` refuses a dirty tree or an unpushed commit, but by then the site is live. `deploy-check` asks the same question first (not with `SITE_KIT_PUBLISHER=1`).
+- **In a static build the files decide.** The first proof run passed with a page folder deleted, because the build's stale sitemap still listed it. Now the page's file must exist; the build's sitemap counts only where a Worker renders the pages.
+- **A page's own trailing-slash rule is not a redirect.** `/page /page/ 301` (what `site-kit redirects` writes) would otherwise excuse every missing page.
+- **`--first-deploy` can't be left in a script.** It is refused when the live site has a sitemap with addresses, or the plan's release 1 has a `liveOn`.
+- **The live sitemap of a site before its move.** gcamapk.io answers `/sitemap.xml` with a redirect to its home page, and its index names child sitemaps that do the same. The sitemap `robots.txt` names is read then, and a child that is a 404 or a page lists nothing and is named in the result. A child that fails (a 5xx) still stops the check.
+- **In the publisher's checkout `deploy-record` never fails.** The publisher reads a failed deploy line as a failed deploy, and the site is live by then.
+
 ## Why it is a site-kit command
 
 `guard-deploy.mjs` is a Claude hook. Milind's own terminal never meets it, and it reads `dist` before `cf:deploy` rebuilds it. So the check is a command inside the site's `cf:deploy`, after its build, where every deploy passes it: a session's, Milind's by hand, and the publisher's.
