@@ -3,10 +3,12 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { git, isPushed, readChecked } from "./git.mjs";
+import { git, isPushed, markRecorded, readChecked } from "./git.mjs";
 
 const AGAIN = "The site is live and this deploy isn't recorded, so the weekly publisher will stop with \"a deploy by hand\".";
-const RERUN = "Run `site-kit deploy-record` again by hand: it records the commit deploy-check passed, whatever was committed since.";
+const RERUN = "Run `site-kit deploy-record` again by hand, in this folder on this machine: it records the commit deploy-check passed here, whatever was committed since.";
+// From the check to the end of the upload. A live deployment made later than this after the check isn't the check's own deploy.
+const DEPLOY_WINDOW_MS = 30 * 60_000;
 // The deploy starts seconds after the check; two clocks (this machine's and Cloudflare's) may differ a little.
 const CLOCK_SLACK_MS = 2 * 60_000;
 const TAG_VERSION = /^cloudflare-version:\s*(\S+)\s*$/m;
@@ -30,7 +32,7 @@ export function cloudflareDeployment(root, run = wrangler) {
   const status = JSON.parse(out.slice(out.indexOf("{")));
   const versions = status.versions ?? [];
   if (versions.length !== 1) throw new Error(`Cloudflare serves ${versions.length} versions at once (a gradual deployment), so no single version can be recorded. Finish it first (one version at 100%).`);
-  return { version: versions[0].version_id, createdOn: status.created_on };
+  return { version: versions[0].version_id, createdOn: status.created_on, trigger: String(status.annotations?.["workers/triggered_by"] ?? "") };
 }
 
 // The publisher's checkout is a detached HEAD with docs/ from main, and it writes the tag itself after its own checks. A failure here must not look like a failed deploy.
@@ -42,8 +44,8 @@ function forPublisher(root, deployment) {
   }
 }
 
-// git's own reason (its "fatal:", "error:" or "ssh:" line), not whatever it printed last.
-const reason = (err) => (err.split("\n").find((l) => /^(fatal|error|ssh):/i.test(l.trim())) ?? err.split("\n").at(-1) ?? "").trim().replace(/\.$/, "");
+// Everything git and the server said (a refused key, the server's own sentence), on one line.
+const reason = (err) => err.split("\n").map((l) => l.trim().replace(/\.$/, "")).filter(Boolean).join("; ").slice(0, 400);
 
 function must(result, what) {
   if (!result.ok) throw new Error(`${what} failed (${reason(result.err)}). ${AGAIN} ${RERUN}`);
@@ -58,12 +60,21 @@ function checkedCommit(root) {
   return checked;
 }
 
+// Is what Cloudflare serves the deploy that followed this check? One passed check covers one deploy, made right after it.
 function staleProblem(root, checked, live) {
+  const short = checked.commit.slice(0, 7);
+  if (checked.recorded) return checked.recorded === live.version ? null : `The check that passed here (${short}) was already recorded, as Cloudflare version ${checked.recorded}, and Cloudflare now serves ${live.version}: that came from another deploy (another machine, wrangler by hand, a rollback). Record it where it was deployed, or deploy again from here.`;
   const deployedAt = Date.parse(live.createdOn ?? "");
-  if (Number.isFinite(deployedAt) && deployedAt + CLOCK_SLACK_MS < Date.parse(checked.at)) return `Cloudflare's live deployment is from ${live.createdOn}, before deploy-check passed here (${checked.at}): the deploy after the check failed or never ran, so there is nothing new to record. Deploy again.`;
+  const checkedAt = Date.parse(checked.at);
+  if (!Number.isFinite(deployedAt)) return "Cloudflare's answer doesn't say when the live deployment was made (created_on), so it can't be matched to the check that passed here. Nothing is recorded.";
+  if (/rollback/i.test(live.trigger ?? "")) return `Cloudflare's live deployment is a rollback, so the commit deploy-check passed (${short}) isn't what is live. Nothing is recorded: deploy again to put it live.`;
+  if (deployedAt > checkedAt + DEPLOY_WINDOW_MS) return `Cloudflare's live deployment is from ${live.createdOn}, long after deploy-check passed here (${checked.at}): it came from another deploy (another machine, wrangler by hand), not from this check. Record it where it was deployed, or deploy again from here.`;
+  if (deployedAt + CLOCK_SLACK_MS < checkedAt) return `Cloudflare's live deployment is from ${live.createdOn}, before deploy-check passed here (${checked.at}): the deploy after the check failed or never ran, so there is nothing new to record. Deploy again.`;
+  // The other machine may have recorded since: its tag counts, not the copy this folder last saw.
+  git(root, "fetch", "--quiet", "origin", "+refs/tags/live:refs/tags/live");
   const tagged = git(root, "tag", "-l", "--format=%(contents)", "live").out;
   const taggedCommit = git(root, "rev-parse", "--verify", "--quiet", "live^{commit}").out;
-  if (TAG_VERSION.exec(tagged)?.[1] === live.version && taggedCommit && taggedCommit !== checked.commit) return `The live tag already names Cloudflare version ${live.version}, on commit ${taggedCommit.slice(0, 7)}, and deploy-check last passed ${checked.commit.slice(0, 7)}: no deploy has happened since that tag was written. Nothing is recorded again.`;
+  if (TAG_VERSION.exec(tagged)?.[1] === live.version && taggedCommit && taggedCommit !== checked.commit) return `The live tag already names Cloudflare version ${live.version}, on commit ${taggedCommit.slice(0, 7)}, and deploy-check last passed ${short}: no deploy has happened since that tag was written. Nothing is recorded again.`;
   return null;
 }
 
@@ -81,6 +92,7 @@ export function recordDeploy(root, { env = process.env, deployment = cloudflareD
   if (stale) throw new Error(stale);
   must(git(root, "tag", "--force", "-a", "live", checked.commit, "-m", tagMessage({ version: live.version, at: now.toISOString() })), "git tag");
   must(git(root, "push", "--force", "origin", "refs/tags/live"), "The push of the live tag (it is written here, not on GitHub)");
+  markRecorded(root, live.version);
   const moved = git(root, "rev-parse", "HEAD").out === checked.commit ? "" : " HEAD has moved since: the tag is on the commit that was deployed.";
   return `Deploy record: tag live is on ${checked.commit.slice(0, 7)} with Cloudflare version ${live.version}, and pushed.${moved}`;
 }

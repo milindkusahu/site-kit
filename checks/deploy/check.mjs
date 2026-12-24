@@ -16,14 +16,17 @@ const isSitemap = (xml) => isIndex(xml) || /<urlset[\s>]/.test(xml);
 const bareHost = (url) => new URL(url).host.replace(/^www\./i, "").toLowerCase();
 
 const REQUEST_MS = 30_000;
+let requestMs = REQUEST_MS;
 
-// A live site that never answers must end in a refusal, not in a terminal that sits there.
-function follow(url) {
-  let timer;
-  const late = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${url} didn't answer in ${REQUEST_MS / 1000} s`)), REQUEST_MS);
-  });
-  return Promise.race([followUrl(url), late]).finally(() => clearTimeout(timer));
+// A live site that never answers, or never finishes, must end in a refusal and a closed connection, not in a terminal that sits there.
+async function follow(url) {
+  const signal = AbortSignal.timeout(requestMs);
+  try {
+    return await followUrl(url, 5, { signal });
+  } catch (error) {
+    if (signal.aborted) throw new Error(`${url} didn't answer in ${requestMs / 1000} s`, { cause: error });
+    throw error;
+  }
 }
 
 const sitemapIn = (dir) => SITEMAPS.map((name) => path.join(dir, name)).find((file) => existsSync(file));
@@ -108,14 +111,23 @@ async function liveHome(origin, launch) {
   throw new Error(`${origin}/ answered ${res.status}, so its Analytics and verification codes can't be read`);
 }
 
-/** What is live: { sitemap, home }, or { unread: why } when the site can't be read at all. */
+// Does anything answer at the address? A site that does is not launching, whatever its sitemap does.
+async function answers(origin) {
+  try {
+    return (await follow(`${origin}/`)).status === 200;
+  } catch {
+    return false;
+  }
+}
+
+/** What is live: { sitemap, home }, or { unread: why, answers } when the site can't be read. */
 async function readLive(origin, plan) {
   try {
     const read = await liveSitemap(origin);
     const sitemap = read?.paths ?? null;
     return { sitemap, skipped: read?.skipped ?? [], home: await liveHome(origin, isLaunch(sitemap, plan)) };
   } catch (error) {
-    return { unread: error instanceof Error ? error.message : String(error) };
+    return { unread: error instanceof Error ? error.message : String(error), answers: await answers(origin) };
   }
 }
 
@@ -157,13 +169,15 @@ export function servedBy(dir, built) {
 // --first-deploy is for the launch only: a site the plan calls live, or one with a sitemap to compare with, never takes it.
 function firstDeployProblems(live, plan, origin) {
   if (Array.isArray(plan?.releases) && plan.releases.some((r) => r.n === 1 && isDate(r.liveOn))) return ["--first-deploy is for the launch only, and the release plan says release 1 is live (it has a liveOn). Remove the flag."];
+  if (live.unread && live.answers) return [`--first-deploy is for the launch of a site that answers nothing, and ${origin} answers. Remove the flag.`];
   if (live.sitemap?.length > 0) return [`--first-deploy is for the launch only, and ${origin} is live with ${live.sitemap.length} address(es) in its sitemap. Remove the flag.`];
   return [];
 }
 
 function unreadProblems(live, origin, firstDeploy) {
   if (!live.unread || firstDeploy) return [];
-  return [`The live site can't be read (${live.unread}), so this build can't be compared with it. Try again when ${origin} answers. Only the launch of a site that was never live goes without the comparison: run the steps of the deploy script one by one, with \`site-kit deploy-check ${origin} --first-deploy\` as the check (the flag never goes in the script: it is refused once the site is live).`];
+  const launch = live.answers ? "" : ` Only the launch of a site that was never live goes without the comparison: run the steps of the deploy script one by one, with \`site-kit deploy-check ${origin} --first-deploy\` as the check (the flag never goes in the script: it is refused once the site is live).`;
+  return [`The live site can't be read (${live.unread}), so this build can't be compared with it. Try again when ${origin} ${live.answers ? "serves its sitemap" : "answers"}.${launch}`];
 }
 
 function compare({ live, dir, plan, root }) {
@@ -186,16 +200,19 @@ function compare({ live, dir, plan, root }) {
  * Compares the built folder with the live site. Returns { problems, summary }: the deploy goes on only when problems is empty.
  * env.SITE_KIT_PUBLISHER=1 (the weekly publisher's checkout, a detached HEAD with docs/ from main) skips the question whether HEAD is what gets deployed.
  */
-export async function runDeployCheck(origin, { root = process.cwd(), dist, firstDeploy = false, env = process.env } = {}) {
+export async function runDeployCheck(origin, { root = process.cwd(), dist, firstDeploy = false, env = process.env, timeoutMs = REQUEST_MS } = {}) {
+  requestMs = timeoutMs;
   const base = new URL(origin).origin;
+  const publisher = env.SITE_KIT_PUBLISHER === "1";
+  // A check that refuses, or breaks off (no build), approves nothing: an older note must not let the next deploy-record through.
+  if (!publisher) forgetChecked(root);
   const plan = readReleasePlan(root);
   const live = await readLive(base, plan);
   const before = [...unreadProblems(live, base, firstDeploy), ...(firstDeploy ? firstDeployProblems(live, plan, base) : [])];
-  const publisher = env.SITE_KIT_PUBLISHER === "1";
   const head = publisher ? [] : headProblems(root).map((p) => `${p} Commit and push, then deploy again: the deploy is recorded as this commit.`);
   const compared = compare({ live, dir: buildFolder(root, dist), plan, root });
   const problems = [...before, ...head, ...compared.problems];
   // deploy-record tags the commit that passed here, so a later run of it can't record whatever HEAD has become.
-  if (!publisher) (problems.length === 0 ? noteChecked : forgetChecked)(root);
+  if (!publisher && problems.length === 0) noteChecked(root);
   return { problems, summary: compared.summary };
 }

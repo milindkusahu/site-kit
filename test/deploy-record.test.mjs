@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { noteChecked } from "../checks/deploy/git.mjs";
+import { noteChecked, readChecked } from "../checks/deploy/git.mjs";
 import { cloudflareDeployment, recordDeploy, tagMessage } from "../checks/deploy/record.mjs";
 import { fakeWrangler, GIT_ENV, git, site as plainSite, write } from "./deploy-fixtures.mjs";
 
@@ -15,7 +15,9 @@ const unchecked = (files) => plainSite(files);
 const V1 = "11111111-1111-4111-8111-111111111111";
 const V2 = "22222222-2222-4222-8222-222222222222";
 const status = (...ids) => ({ id: "deployment", created_on: new Date().toISOString(), versions: ids.map((version_id, i) => ({ version_id, percentage: i === 0 ? 100 - 10 * (ids.length - 1) : 10 })) });
-const serves = (version, createdOn = new Date().toISOString()) => () => ({ version, createdOn });
+const serves = (version, createdOn = new Date().toISOString(), trigger = "deployment") => () => ({ version, createdOn, trigger });
+const ago = (ms) => new Date(Date.now() - ms).toISOString();
+const HOUR = 3_600_000;
 const tagIn = (repo) => git(repo, "tag", "-l", "--format=%(contents)", "live");
 const hasTag = (repo) => git(repo, "tag", "-l", "live") === "live";
 // The publisher's own reader of the tag (versionInTag in claude-workflow's publish-plan.mjs).
@@ -102,6 +104,46 @@ describe("the tag names the commit that was deployed, never whatever HEAD has be
     expect(git(remote, "rev-parse", "live^{commit}")).toBe(deployed);
   });
 
+  it("one passed check covers one deploy: once recorded, another version on Cloudflare isn't this folder's to record", () => {
+    const { dir, remote } = site();
+    recordDeploy(dir, { deployment: serves(V1) });
+    expect(readChecked(dir).recorded).toBe(V1);
+    expect(recordDeploy(dir, { deployment: serves(V1) })).toContain("and pushed");
+    expect(() => recordDeploy(dir, { deployment: serves(V2) })).toThrow(/was already recorded, as Cloudflare version 1111.*now serves 2222.*another deploy/);
+    expect(versionInTag(tagIn(remote))).toBe(V1);
+  });
+
+  it("refuses a deployment made long after the check: it came from another machine or from wrangler by hand", () => {
+    const { dir, remote } = plainSite();
+    noteChecked(dir, new Date(Date.now() - 3 * HOUR));
+    expect(() => recordDeploy(dir, { deployment: serves(V1, ago(60_000)) })).toThrow(/long after deploy-check passed here.*another deploy/);
+    expect(recordDeploy(dir, { deployment: serves(V1, ago(3 * HOUR - 5 * 60_000)) })).toContain("and pushed");
+    expect(versionInTag(tagIn(remote))).toBe(V1);
+  });
+
+  it("refuses when the live deployment is a rollback, or doesn't say when it was made", () => {
+    const { dir, remote } = site();
+    expect(() => recordDeploy(dir, { deployment: serves(V1, new Date().toISOString(), "rollback") })).toThrow(/is a rollback.*isn't what is live/);
+    expect(() => recordDeploy(dir, { deployment: () => ({ version: V1 }) })).toThrow(/doesn't say when the live deployment was made/);
+    expect(hasTag(remote)).toBe(false);
+  });
+
+  it("never replaces the tag the other machine pushed for the version that is live", () => {
+    const mac = site({ "a.txt": "1" });
+    const pc = plainSite();
+    git(pc.dir, "remote", "set-url", "origin", mac.remote);
+    git(pc.dir, "fetch", "origin");
+    git(pc.dir, "reset", "--hard", "origin/main");
+    write(pc.dir, { "a.txt": "2" });
+    git(pc.dir, "commit", "-am", "deployed from the PC");
+    git(pc.dir, "push", "origin", "main");
+    noteChecked(pc.dir, new Date(Date.now() - 60_000));
+    recordDeploy(pc.dir, { deployment: serves(V2) });
+    const deployed = git(pc.dir, "rev-parse", "HEAD");
+    expect(() => recordDeploy(mac.dir, { deployment: serves(V2) })).toThrow(/already names Cloudflare version 2222.*on commit/);
+    expect(git(mac.remote, "rev-parse", "live^{commit}")).toBe(deployed);
+  });
+
   it("refuses when the checked commit is on no remote branch any more", () => {
     const { dir, remote } = unchecked({ "a.txt": "1" });
     write(dir, { "a.txt": "2" });
@@ -168,11 +210,19 @@ describe("the deploy worked and the record didn't", () => {
   it("says the site is live, gives git's own reason, and the second run fixes it", () => {
     const { dir, remote } = site();
     git(dir, "remote", "set-url", "--push", "origin", path.join(remote, "nowhere"));
-    expect(() => recordDeploy(dir, { deployment: serves(V1) })).toThrow(/The push of the live tag.*failed \(fatal: .*\)\. The site is live and this deploy isn't recorded.*Run `site-kit deploy-record` again/s);
+    expect(() => recordDeploy(dir, { deployment: serves(V1) })).toThrow(/The push of the live tag.*failed \(fatal: .*; fatal: Could not read from remote repository.*\)\. The site is live and this deploy isn't recorded.*Run `site-kit deploy-record` again by hand, in this folder on this machine/s);
     expect(hasTag(remote)).toBe(false);
     git(dir, "remote", "set-url", "--push", "origin", remote);
     expect(recordDeploy(dir, { deployment: serves(V1) })).toContain("and pushed");
     expect(versionInTag(tagIn(remote))).toBe(V1);
+  });
+
+  it("prints its usage for --help and -h", async () => {
+    for (const flag of ["--help", "-h"]) {
+      const r = await cli(site().dir, ["deploy-record", flag]);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("Usage: site-kit deploy-record");
+    }
   });
 
   it("takes no option", async () => {

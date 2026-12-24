@@ -39,7 +39,14 @@ export function forgetChecked(root) {
   if (file) rmSync(file, { force: true });
 }
 
-/** { commit, at } of the last check that passed here, or null. */
+/** The check's deploy is recorded: this note covers that one deploy, and no later one. */
+export function markRecorded(root, version) {
+  const file = checkedFile(root);
+  const note = readChecked(root);
+  if (file && note) writeFileSync(file, `${JSON.stringify({ ...note, recorded: version })}\n`);
+}
+
+/** { commit, at, recorded? } of the last check that passed here, or null. recorded: the Cloudflare version its deploy was recorded as. */
 export function readChecked(root) {
   const file = checkedFile(root);
   if (!file || !existsSync(file)) return null;

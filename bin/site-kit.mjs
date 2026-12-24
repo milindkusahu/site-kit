@@ -115,11 +115,11 @@ async function batches() {
 async function deployCheck() {
   const { runDeployCheck } = await kitModule("checks/deploy/check.mjs");
   const usage = "Usage: site-kit deploy-check https://<domain> [--dist <folder>] [--first-deploy]  (in cf:deploy, after the build and before the deploy)";
-  if (rest.includes("--help")) return process.stdout.write(`${usage}\n`) && 0;
+  if (rest.includes("--help") || rest.includes("-h")) return process.stdout.write(`${usage}\n`) && 0;
   const at = rest.indexOf("--dist");
   const dist = at >= 0 ? rest[at + 1] : undefined;
   if (at >= 0 && (!dist || dist.startsWith("--"))) throw new Error("--dist needs a folder: --dist <folder> (the build that gets deployed).");
-  const origins = rest.filter((a) => /^https?:\/\//.test(a));
+  const origins = rest.filter((a) => /^https?:\/\//.test(a) && URL.canParse(a));
   const others = rest.filter((a, i) => !origins.includes(a) && a !== "--first-deploy" && (at < 0 || (i !== at && i !== at + 1)));
   const option = others.find((a) => a.startsWith("--"));
   if (option) throw new Error(`Unknown option ${option}. ${usage}`);
@@ -136,7 +136,9 @@ async function deployCheck() {
 }
 
 async function deployRecord() {
-  if (rest.length > 0) throw new Error(`Unknown option ${rest[0]}. Usage: site-kit deploy-record  (in cf:deploy, after the deploy)`);
+  const usage = "Usage: site-kit deploy-record  (in cf:deploy, after the deploy; it takes no option)";
+  if (rest.includes("--help") || rest.includes("-h")) return process.stdout.write(`${usage}\n`) && 0;
+  if (rest.length > 0) throw new Error(`Unknown option ${rest[0]}. ${usage}`);
   const { recordDeploy } = await kitModule("checks/deploy/record.mjs");
   process.stdout.write(`${recordDeploy(process.cwd())}\n`);
   return 0;
@@ -268,7 +270,7 @@ const COMMANDS = {
   held: { run: held, help: "write src/lib/seo/held.json: the paths whose release has no liveOn yet (from docs/silo.json or docs/releases.json). Run before every build" },
   releases: { run: releases, help: "init https://<domain>  make docs/releases.json for a site with no silo.json: every live address is release 1" },
   "deploy-check": { run: deployCheck, help: "https://<domain> [--dist <folder>] [--first-deploy]  in cf:deploy after the build: refuse a deploy that adds more than a batch or an unplanned or held page, drops a live address, or lacks a live Analytics or verification code" },
-  "deploy-record": { run: deployRecord, help: "in cf:deploy after the deploy: write and push the git tag live on HEAD with the Cloudflare version that is live" },
+  "deploy-record": { run: deployRecord, help: "in cf:deploy after the deploy: write and push the git tag live, on the commit deploy-check passed, with the Cloudflare version that is live" },
   batches: { run: batches, help: "[--only N]  for each later release, build the site as it will be that day, then audit it and run the unit tests (batches in site-kit.config.json)" },
   cwv: { run: () => asScript("checks/cwv.mjs").then(() => process.exitCode ?? 0), help: "<base-url> [/path ...]  Lighthouse median of 3, mobile and desktop budgets" },
   words: { run: () => asScript("checks/words.mjs").then(() => process.exitCode ?? 0), help: "<url> [url ...]  render each competitor page and count its copy the way content/tool-length does (for a brief's wordCount)" },

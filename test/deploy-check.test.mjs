@@ -346,6 +346,16 @@ describe("a live site that can't be read", () => {
     expect(planned.problems).toEqual([expect.stringContaining("the release plan says release 1 is live")]);
   });
 
+  it("--first-deploy is refused on a site that answers while its sitemap fails, and that refusal doesn't offer the flag", async () => {
+    const origin = await live({ "/": page(), "/sitemap.xml": { status: 503 } });
+    const { dir } = site({}, build(["/"]));
+    const plain = await runDeployCheck(origin, { root: dir });
+    expect(plain.problems).toEqual([expect.stringContaining("/sitemap.xml answered 503")]);
+    expect(plain.problems[0]).not.toContain("--first-deploy");
+    const flagged = await runDeployCheck(origin, { root: dir, firstDeploy: true });
+    expect(flagged.problems).toEqual([expect.stringContaining(`--first-deploy is for the launch of a site that answers nothing, and ${origin} answers`)]);
+  });
+
   it("an unknown option is an error, never ignored", async () => {
     const r = await cli(site({}, build(LIVE)).dir, ["deploy-check", down, "--no-codes"]);
     expect(r.code).toBe(1);
@@ -356,24 +366,42 @@ describe("a live site that can't be read", () => {
     const help = await cli(site().dir, ["deploy-check", "--help"]);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain("Usage: site-kit deploy-check");
+    expect((await cli(site().dir, ["deploy-check", "-h"])).code).toBe(0);
+    expect((await cli(site().dir, ["deploy-check", "https://"])).stderr).toContain("Write the site's address with https://");
     expect((await cli(site().dir, ["deploy-check"])).stderr).toContain("Usage: site-kit deploy-check");
   });
 });
 
-describe("a live site that never answers", () => {
-  it("is refused after 30 s a request, not waited for", async () => {
+describe("a live site that never answers, or never finishes", () => {
+  const connections = (server) => new Promise((resolve) => server.getConnections((_, n) => resolve(n)));
+  const ended = async (server) => { for (let i = 0; i < 50 && (await connections(server)) > 0; i += 1) await new Promise((r) => setTimeout(r, 20)); return connections(server); };
+
+  it("is refused when the time limit of a request is over, and the request is ended, so the command can end", async () => {
     const hanging = createServer(() => {});
     await new Promise((resolve) => hanging.listen(0, "127.0.0.1", resolve));
-    const { dir } = site({}, build(LIVE));
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const run = runDeployCheck(`http://127.0.0.1:${hanging.address().port}`, { root: dir });
-      await vi.advanceTimersByTimeAsync(31_000);
-      expect((await run).problems).toEqual([expect.stringContaining("/sitemap.xml didn't answer in 30 s")]);
+      const { problems } = await runDeployCheck(`http://127.0.0.1:${hanging.address().port}`, { root: site({}, build(LIVE)).dir, timeoutMs: 300 });
+      expect(problems).toEqual([expect.stringContaining("/sitemap.xml didn't answer in 0.3 s")]);
+      expect(await ended(hanging)).toBe(0);
     } finally {
-      vi.useRealTimers();
       hanging.closeAllConnections();
       hanging.close();
+    }
+  });
+
+  it("is refused when a sitemap starts and never finishes", async () => {
+    const stalling = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/xml" });
+      res.write('<?xml version="1.0"?><urlset><url><loc>http://x/</loc></url>');
+    });
+    await new Promise((resolve) => stalling.listen(0, "127.0.0.1", resolve));
+    try {
+      const { problems } = await runDeployCheck(`http://127.0.0.1:${stalling.address().port}`, { root: site({}, build(LIVE)).dir, timeoutMs: 300 });
+      expect(problems).toEqual([expect.stringContaining("didn't answer in 0.3 s")]);
+      expect(await ended(stalling)).toBe(0);
+    } finally {
+      stalling.closeAllConnections();
+      stalling.close();
     }
   });
 });
@@ -388,6 +416,16 @@ describe("the commit that passed is noted for deploy-record", () => {
     expect(git(dir, "status", "--porcelain")).toBe("");
     write(dir, { "a.txt": "2" });
     expect((await runDeployCheck(origin, { root: dir })).problems).toHaveLength(1);
+    expect(readChecked(dir)).toBe(null);
+  });
+
+  it("forgets an older note when the check breaks off: no build to compare", async () => {
+    const origin = await liveSite(LIVE);
+    const { dir } = site({}, build(LIVE));
+    await runDeployCheck(origin, { root: dir });
+    expect(readChecked(dir)).not.toBe(null);
+    rmSync(path.join(dir, "dist"), { recursive: true });
+    await expect(runDeployCheck(origin, { root: dir })).rejects.toThrow(/has no sitemap/);
     expect(readChecked(dir)).toBe(null);
   });
 
