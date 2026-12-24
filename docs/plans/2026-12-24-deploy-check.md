@@ -1,0 +1,52 @@
+# The deploy check: every deploy is compared with the live site, and recorded
+
+Part 3 of Milind's plan of 2026-12-24 to build every page now and publish a few each week (claude-workflow, `docs/plans/2026-12-24-build-now-publish-weekly.md`, "3. The rules" and the lines marked **[3]** under "What can go wrong"). Parts 1 (held pages, site-kit 3.5.0) and 2 (the weekly publisher, `publish.mjs` in claude-workflow 1.24.0) are built. This part is not, and the publisher can't run on any site without it: it reads the record this command writes.
+
+## Why it is a site-kit command
+
+`guard-deploy.mjs` is a Claude hook. Milind's own terminal never meets it, and it reads `dist` before `cf:deploy` rebuilds it. So the check is a command inside the site's `cf:deploy`, after its build, where every deploy passes it: a session's, Milind's by hand, and the publisher's.
+
+## What to build
+
+Two commands, used as `"cf:deploy": "bun run build && site-kit deploy-check https://<domain> && <the deploy> && site-kit deploy-record"`.
+
+**`site-kit deploy-check https://<domain> [--dist <folder>]`** compares the built folder with the live site and refuses the deploy (exit 1, one line per problem) when:
+
+1. the build adds more than `RELEASE_CAP` addresses (`checks/plan/macro.mjs`). The launch is exempt: the live site answers with no sitemap, or the plan's release 1 has no `liveOn`;
+2. the build adds an address that isn't in a release with a `liveOn` (an unplanned page, or a held page that got out). On a site without a release plan this rule is skipped;
+3. an address in the live sitemap is missing from the build and `_redirects` doesn't redirect it. This is the deploy from a folder that hasn't pulled the newest `liveOn`: without the check, last week's batch goes back to 404;
+4. the live home page has an Analytics, ads or verification code that no built text file has (`GTM-…`, `G-…`, `ca-pub-…`, and the `google-site-verification`, `msvalidate.01`, `yandex-verification`, `p:domain_verify` and `facebook-domain-verification` meta tags). photoresizerr_com had no `.env.production` on the Mac on 2026-12-24: its build held 0 of the 4 codes on the live page.
+
+It reads the live sitemap as the audit does (`/sitemap.xml`, one level of index). When the live site can't be read at all it refuses, with a `--first-deploy` flag for the launch only.
+
+**`site-kit deploy-record`** runs after a deploy that succeeded. It asks Cloudflare which version is live (`wrangler deployments status --json`, the one entry of `versions`), writes an annotated git tag `live` on `HEAD`, and pushes it with force. The tag's message is exactly what the publisher reads (`tagMessage` and `versionInTag` in claude-workflow `plugins/workflow/scripts/publish-plan.mjs`):
+
+```
+live
+
+cloudflare-version: <version id>
+recorded: <ISO time>
+by: deploy
+```
+
+The publisher builds from that tag, stops when Cloudflare serves another version than the tag names, and after its own batch writes the new version into the same tag on the same commit.
+
+## What can go wrong
+
+- **`HEAD` isn't what was deployed.** The folder has uncommitted changes, or commits that aren't pushed. The tag would name a commit that differs from the live site, and the publisher would build something else next week. `deploy-record` refuses to tag a dirty tree or an unpushed commit, and says: commit, push, deploy again. Test: a dirty tree, and a commit ahead of `origin/main`.
+- **The publisher's own checkout runs this too.** It deploys with the site's `cf:deploy` minus the build, so `deploy-check` and `deploy-record` run there, on a detached `HEAD` at the `live` commit with `docs/` taken from main. `deploy-record` must not refuse that tree for being "dirty": the publisher sets `SITE_KIT_PUBLISHER=1`, and then `deploy-record` only prints the version and leaves the tag to the publisher. Test: with the variable set, no tag is written.
+- **A gradual deployment** has two versions live. `deploy-record` refuses to write a tag and says so.
+- **The deploy worked and the record didn't** (no network for the push). The site is live and the tag is old, so the publisher stops with "a deploy by hand". Running `site-kit deploy-record` again by hand fixes it; the message of the failed run says that.
+- **The live sitemap lists an address the site answers 404 for** (a page removed on purpose months ago, still cached). Rule 3 would refuse every deploy. The refusal names the address and the way out: a redirect in `_redirects`, never a flag.
+- **A site with translations adds many addresses at once.** Each counts toward the cap, as in `site-kit plan`.
+- **A site moved from another platform (gcamapk_io)** deploys hundreds of addresses on its cutover day, all of them already live at the old host. Addresses in the plan's `liveFrom` list never count as new, so rule 1 passes.
+- **Windows.** The commands are Node and run on both machines; the push of the tag needs the same git login the site's own push uses.
+- **A site whose deploy is a wrapper** (`scripts/wrangler-with-env.ts` on quickvideocutter_com and photoresizerr_com). The two commands sit around the wrapper and don't care what it is.
+
+## Proof
+
+Unit tests for each rule and each line above, then one site: `cf:deploy --dry-run`-style run of `deploy-check` against the live squarefitimage.com from its own folder (it must pass with no changes), and the same with one page deleted from `dist` (it must refuse and name the page). `deploy-record` is proved on the first real deploy Milind asks for: the tag appears on GitHub with the version `wrangler deployments status` shows.
+
+## After it ships
+
+Each site's `cf:deploy` gets the two commands when it adopts held pages (claude-workflow's plan, "Adopting held pages in a site"), and the Astro template gets them in the same release.
