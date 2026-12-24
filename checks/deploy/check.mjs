@@ -7,7 +7,7 @@ import { locsOf } from "../audit/technical.mjs";
 import { readReleasePlan } from "../plan/held-files.mjs";
 import { addressKey, isAdopted, isDate } from "../plan/util.mjs";
 import { deployProblems, isLaunch, noSitemapProblems, redirectTest, trackingCodes } from "./compare.mjs";
-import { forgetChecked, headProblems, noteChecked } from "./git.mjs";
+import { forgetChecked, headProblems, isRecordedLive, noteChecked } from "./git.mjs";
 
 const SITEMAPS = ["sitemap.xml", "sitemap-index.xml", "sitemap_index.xml"];
 const TEXT_FILE = /\.(html|js|mjs|json|txt)$/;
@@ -111,21 +111,24 @@ async function liveHome(origin, launch) {
   throw new Error(`${origin}/ answered ${res.status}, so its Analytics and verification codes can't be read`);
 }
 
-// Does anything answer at the address? A site that does is not launching, whatever its sitemap does.
+// Is this site's own home page at the address? Its canonical link names the address; a parked domain's page doesn't.
 async function answers(origin) {
   try {
-    return (await follow(`${origin}/`)).status === 200;
+    const res = await follow(`${origin}/`);
+    const canonical = /<link[^>]+rel=["']canonical["'][^>]*>/i.exec(res.body)?.[0] ?? "";
+    const href = /href=["']([^"']+)["']/i.exec(canonical)?.[1];
+    return res.status === 200 && Boolean(href) && URL.canParse(href) && bareHost(href) === bareHost(origin);
   } catch {
     return false;
   }
 }
 
 /** What is live: { sitemap, home }, or { unread: why, answers } when the site can't be read. */
-async function readLive(origin, plan) {
+async function readLive(origin, plan, recorded) {
   try {
     const read = await liveSitemap(origin);
     const sitemap = read?.paths ?? null;
-    return { sitemap, skipped: read?.skipped ?? [], home: await liveHome(origin, isLaunch(sitemap, plan)) };
+    return { sitemap, skipped: read?.skipped ?? [], home: await liveHome(origin, isLaunch(sitemap, plan, recorded)) };
   } catch (error) {
     return { unread: error instanceof Error ? error.message : String(error), answers: await answers(origin) };
   }
@@ -167,30 +170,31 @@ export function servedBy(dir, built) {
 }
 
 // --first-deploy is for the launch only: a site the plan calls live, or one with a sitemap to compare with, never takes it.
-function firstDeployProblems(live, plan, origin) {
+function firstDeployProblems(live, plan, origin, recorded) {
+  if (recorded) return ["--first-deploy is for the launch only, and a deploy of this site was already recorded (the live tag is on origin). Remove the flag."];
   if (Array.isArray(plan?.releases) && plan.releases.some((r) => r.n === 1 && isDate(r.liveOn))) return ["--first-deploy is for the launch only, and the release plan says release 1 is live (it has a liveOn). Remove the flag."];
-  if (live.unread && live.answers) return [`--first-deploy is for the launch of a site that answers nothing, and ${origin} answers. Remove the flag.`];
+  if (live.unread && live.answers) return [`--first-deploy is for the launch only, and ${origin} answers with this site's own home page. Remove the flag.`];
   if (live.sitemap?.length > 0) return [`--first-deploy is for the launch only, and ${origin} is live with ${live.sitemap.length} address(es) in its sitemap. Remove the flag.`];
   return [];
 }
 
-function unreadProblems(live, origin, firstDeploy) {
+function unreadProblems(live, origin, firstDeploy, recorded) {
   if (!live.unread || firstDeploy) return [];
-  const launch = live.answers ? "" : ` Only the launch of a site that was never live goes without the comparison: run the steps of the deploy script one by one, with \`site-kit deploy-check ${origin} --first-deploy\` as the check (the flag never goes in the script: it is refused once the site is live).`;
-  return [`The live site can't be read (${live.unread}), so this build can't be compared with it. Try again when ${origin} ${live.answers ? "serves its sitemap" : "answers"}.${launch}`];
+  const launch = live.answers || recorded ? "" : ` Only the launch of a site that was never live goes without the comparison: run the steps of the deploy script one by one, with \`bunx site-kit deploy-check ${origin} --first-deploy\` as the check (the flag never goes in the script: it is refused once the site is live).`;
+  return [`The live site can't be read (${live.unread}), so this build can't be compared with it. Try again when ${origin} serves its sitemap and home page.${launch}`];
 }
 
-function compare({ live, dir, plan, root }) {
+function compare({ live, dir, plan, root, recorded }) {
   const built = builtSitemap(dir);
   const redirects = path.join(dir, "_redirects");
   const redirected = redirectTest(existsSync(redirects) ? readFileSync(redirects, "utf8") : "");
   const sitemap = live.unread ? null : live.sitemap;
-  const { added, problems } = deployProblems({ live: sitemap, built, isBuilt: servedBy(dir, built), redirected, plan, adopted: isAdopted(root) });
-  if (!live.unread) problems.unshift(...noSitemapProblems(sitemap, plan));
+  const { added, problems } = deployProblems({ live: sitemap, built, isBuilt: servedBy(dir, built), redirected, plan, adopted: isAdopted(root), recorded });
+  if (!live.unread) problems.unshift(...noSitemapProblems(sitemap, plan, recorded));
   const codes = trackingCodes(live.home ?? "");
   const lacking = missingCodes(live.home ?? "", dir);
   if (lacking.length > 0) problems.push(`The live home page has Analytics, ads or verification code(s) the build doesn't: ${lacking.join(", ")}. This deploy would remove them. The build reads them from .env.production, which this folder may lack: restore it, then build again.`);
-  const liveLine = live.unread ? "the live site didn't answer (the launch, --first-deploy)" : sitemap === null ? "the live site has no sitemap (the launch)" : `all ${sitemap.length} live address(es) are built or redirected`;
+  const liveLine = live.unread ? "the live site didn't answer (the launch, --first-deploy)" : sitemap === null ? "the live site has no sitemap (the launch)" : isLaunch(sitemap, plan, recorded) ? `all ${sitemap.length} live address(es) are built or redirected, and the batch rule is off (the launch: the plan's release 1 has no liveOn)` : `all ${sitemap.length} live address(es) are built or redirected`;
   const codeLine = codes.length === 0 ? "the live home page has no Analytics or verification code to compare" : `all ${codes.length} live code(s) are in the build`;
   const summary = `the build has ${new Set(built.map(addressKey)).size} address(es), ${added.length} new${added.length ? ` (${added.join(", ")})` : ""}; ${liveLine}; ${codeLine}${live.skipped?.length ? `; ${live.skipped.length} child sitemap(s) the live index names aren't there and list nothing (${live.skipped.join(", ")})` : ""}`;
   return { problems, summary };
@@ -207,10 +211,11 @@ export async function runDeployCheck(origin, { root = process.cwd(), dist, first
   // A check that refuses, or breaks off (no build), approves nothing: an older note must not let the next deploy-record through.
   if (!publisher) forgetChecked(root);
   const plan = readReleasePlan(root);
-  const live = await readLive(base, plan);
-  const before = [...unreadProblems(live, base, firstDeploy), ...(firstDeploy ? firstDeployProblems(live, plan, base) : [])];
+  const recorded = isRecordedLive(root);
+  const live = await readLive(base, plan, recorded);
+  const before = [...unreadProblems(live, base, firstDeploy, recorded), ...(firstDeploy ? firstDeployProblems(live, plan, base, recorded) : [])];
   const head = publisher ? [] : headProblems(root).map((p) => `${p} Commit and push, then deploy again: the deploy is recorded as this commit.`);
-  const compared = compare({ live, dir: buildFolder(root, dist), plan, root });
+  const compared = compare({ live, dir: buildFolder(root, dist), plan, root, recorded });
   const problems = [...before, ...head, ...compared.problems];
   // deploy-record tags the commit that passed here, so a later run of it can't record whatever HEAD has become.
   if (!publisher && problems.length === 0) noteChecked(root);

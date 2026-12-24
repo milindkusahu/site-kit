@@ -68,10 +68,22 @@ describe("the tag names the commit that was deployed, never whatever HEAD has be
     git(dir, "commit", "-am", "wip, never deployed");
     git(dir, "push");
     write(dir, { "a.txt": "and uncommitted work" });
-    const line = recordDeploy(dir, { deployment: serves(V1) });
+    const line = recordDeploy(dir, { deployment: serves(V1, ago(30_000)) });
     expect(line).toContain(`tag live is on ${deployed.slice(0, 7)}`);
     expect(line).toContain("HEAD has moved since");
     expect(git(remote, "rev-parse", "live^{commit}")).toBe(deployed);
+  });
+
+  it("refuses when HEAD moved before the live deployment was made: the check passed, the upload failed, a fix was uploaded by hand", () => {
+    const { dir, remote } = site({ "a.txt": "1" });
+    const checked = git(dir, "rev-parse", "--short=7", "HEAD");
+    write(dir, { "a.txt": "the fix" });
+    git(dir, "commit", "-am", "fix, uploaded by hand");
+    git(dir, "push");
+    const fix = git(dir, "rev-parse", "--short=7", "HEAD");
+    const soon = new Date(Date.now() + 5_000).toISOString();
+    expect(() => recordDeploy(dir, { deployment: serves(V1, soon) })).toThrow(new RegExp(`HEAD moved from ${checked} \\(the commit deploy-check passed\\) to ${fix} .*Nothing is recorded`));
+    expect(hasTag(remote)).toBe(false);
   });
 
   it("refuses when deploy-check never passed here: a dirty tree or an unpushed commit never gets that far", async () => {
@@ -88,7 +100,7 @@ describe("the tag names the commit that was deployed, never whatever HEAD has be
   it("refuses when the live deployment is older than the check: the deploy after it failed or never ran", () => {
     const { dir, remote } = site();
     const lastWeek = new Date(Date.now() - 7 * 86_400_000).toISOString();
-    expect(() => recordDeploy(dir, { deployment: serves(V1, lastWeek) })).toThrow(/before deploy-check passed here.*nothing new to record/);
+    expect(() => recordDeploy(dir, { deployment: serves(V1, lastWeek) })).toThrow(/before deploy-check passed here.*nothing new to record.*this machine's clock is ahead/);
     expect(hasTag(remote)).toBe(false);
   });
 
@@ -190,7 +202,7 @@ describe("what Cloudflare answers", () => {
     const r = await cli(dir, ["deploy-record"]);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain("Cloudflare serves 2 versions at once (a gradual deployment)");
-    expect(r.stderr.match(/Run `site-kit deploy-record` again/g)).toHaveLength(1);
+    expect(r.stderr.match(/deploy-record` again/g)).toHaveLength(1);
     expect(hasTag(dir)).toBe(false);
     expect(hasTag(remote)).toBe(false);
   });
@@ -201,16 +213,16 @@ describe("what Cloudflare answers", () => {
     const r = await cli(dir, ["deploy-record"]);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain("Cloudflare couldn't be asked which version is live");
-    expect(r.stderr).toContain("Run `site-kit deploy-record` again");
+    expect(r.stderr).toContain("Once that is fixed, run `bunx site-kit deploy-record` again by hand");
     expect(hasTag(dir)).toBe(false);
   });
 });
 
 describe("the deploy worked and the record didn't", () => {
-  it("says the site is live, gives git's own reason, and the second run fixes it", () => {
+  it("says the deploy isn't recorded, gives everything git said, and the second run fixes it", () => {
     const { dir, remote } = site();
     git(dir, "remote", "set-url", "--push", "origin", path.join(remote, "nowhere"));
-    expect(() => recordDeploy(dir, { deployment: serves(V1) })).toThrow(/The push of the live tag.*failed \(fatal: .*; fatal: Could not read from remote repository.*\)\. The site is live and this deploy isn't recorded.*Run `site-kit deploy-record` again by hand, in this folder on this machine/s);
+    expect(() => recordDeploy(dir, { deployment: serves(V1) })).toThrow(/The push of the live tag.*failed \(fatal: .*; fatal: Could not read from remote repository.*\)\. If a deploy just went live, it isn't recorded.*Run `bunx site-kit deploy-record` again by hand, in this folder on this machine/s);
     expect(hasTag(remote)).toBe(false);
     git(dir, "remote", "set-url", "--push", "origin", remote);
     expect(recordDeploy(dir, { deployment: serves(V1) })).toContain("and pushed");

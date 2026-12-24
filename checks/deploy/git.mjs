@@ -10,6 +10,18 @@ export const git = (root, ...args) => {
 
 export const isPushed = (root, commit) => git(root, "branch", "-r", "--contains", commit).out !== "";
 
+/** Has a deploy of this site been recorded? The `live` tag on origin says so, whatever this folder has fetched. Unknown (no network, no remote) counts as no. */
+export const isRecordedLive = (root) => /\srefs\/tags\/live$/m.test(git(root, "ls-remote", "--tags", "origin", "refs/tags/live").out);
+
+/** When HEAD left `commit`, from HEAD's reflog: { at (ms), to (the commit it moved to) }, or null while HEAD is still on it (or was never seen on it). */
+export function headLeft(root, commit) {
+  const moves = git(root, "log", "-g", "--format=%H %gd", "--date=unix", "HEAD").out.split("\n")
+    .map((line) => /^([0-9a-f]+) HEAD@\{(\d+)\}$/.exec(line)).filter(Boolean)
+    .map((m) => ({ to: m[1], at: Number(m[2]) * 1000 }));
+  const last = moves.findIndex((move) => move.to === commit);
+  return last > 0 ? moves[last - 1] : null;
+}
+
 /** Why HEAD isn't what this folder would deploy: [] or one line per reason. */
 export function headProblems(root) {
   if (!git(root, "rev-parse", "--is-inside-work-tree").ok) return ["This folder isn't a git repository, so the deploy can't be recorded (the `live` tag names the commit that is live)."];

@@ -3,10 +3,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { git, isPushed, markRecorded, readChecked } from "./git.mjs";
+import { git, headLeft, isPushed, markRecorded, readChecked } from "./git.mjs";
 
-const AGAIN = "The site is live and this deploy isn't recorded, so the weekly publisher will stop with \"a deploy by hand\".";
-const RERUN = "Run `site-kit deploy-record` again by hand, in this folder on this machine: it records the commit deploy-check passed here, whatever was committed since.";
+const AGAIN = "If a deploy just went live, it isn't recorded, so the weekly publisher will stop with \"a deploy by hand\".";
+const RERUN = "Run `bunx site-kit deploy-record` again by hand, in this folder on this machine: it records the commit deploy-check passed here, whatever was committed since.";
 // From the check to the end of the upload. A live deployment made later than this after the check isn't the check's own deploy.
 const DEPLOY_WINDOW_MS = 30 * 60_000;
 // The deploy starts seconds after the check; two clocks (this machine's and Cloudflare's) may differ a little.
@@ -69,7 +69,10 @@ function staleProblem(root, checked, live) {
   if (!Number.isFinite(deployedAt)) return "Cloudflare's answer doesn't say when the live deployment was made (created_on), so it can't be matched to the check that passed here. Nothing is recorded.";
   if (/rollback/i.test(live.trigger ?? "")) return `Cloudflare's live deployment is a rollback, so the commit deploy-check passed (${short}) isn't what is live. Nothing is recorded: deploy again to put it live.`;
   if (deployedAt > checkedAt + DEPLOY_WINDOW_MS) return `Cloudflare's live deployment is from ${live.createdOn}, long after deploy-check passed here (${checked.at}): it came from another deploy (another machine, wrangler by hand), not from this check. Record it where it was deployed, or deploy again from here.`;
-  if (deployedAt + CLOCK_SLACK_MS < checkedAt) return `Cloudflare's live deployment is from ${live.createdOn}, before deploy-check passed here (${checked.at}): the deploy after the check failed or never ran, so there is nothing new to record. Deploy again.`;
+  if (deployedAt + CLOCK_SLACK_MS < checkedAt) return `Cloudflare's live deployment is from ${live.createdOn}, before deploy-check passed here (${checked.at}): the deploy after the check failed or never ran, so there is nothing new to record. Deploy again. (If a deploy did just succeed, this machine's clock is ahead: set it and deploy again.)`;
+  // The check passed, the upload failed, a fix was committed and uploaded by hand: what is live was built after HEAD moved.
+  const left = headLeft(root, checked.commit);
+  if (left && left.at < deployedAt) return `HEAD moved from ${short} (the commit deploy-check passed) to ${left.to.slice(0, 7)} at ${new Date(left.at).toISOString()}, before Cloudflare's live deployment was made (${live.createdOn}): what is live may be built from ${left.to.slice(0, 7)}, which no check passed. Nothing is recorded. Run the site's deploy script again, so the check and the record are for the same commit.`;
   // The other machine may have recorded since: its tag counts, not the copy this folder last saw.
   git(root, "fetch", "--quiet", "origin", "+refs/tags/live:refs/tags/live");
   const tagged = git(root, "tag", "-l", "--format=%(contents)", "live").out;
@@ -86,7 +89,7 @@ export function recordDeploy(root, { env = process.env, deployment = cloudflareD
   try {
     live = deployment(root);
   } catch (error) {
-    throw new Error(`${error instanceof Error ? error.message : String(error)} ${AGAIN} Once that is fixed: ${RERUN}`, { cause: error });
+    throw new Error(`${error instanceof Error ? error.message : String(error)} ${AGAIN} Once that is fixed, ${RERUN.replace(/^Run/, "run")}`, { cause: error });
   }
   const stale = staleProblem(root, checked, live);
   if (stale) throw new Error(stale);

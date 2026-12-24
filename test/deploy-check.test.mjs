@@ -330,7 +330,7 @@ describe("a live site that can't be read", () => {
 
   it("--first-deploy lets the launch through, and the refusal without it says how the launch is run", async () => {
     const { dir } = site({}, build([...LIVE, ...many(20)]));
-    expect((await runDeployCheck(down, { root: dir })).problems[0]).toContain(`run the steps of the deploy script one by one, with \`site-kit deploy-check ${down} --first-deploy\``);
+    expect((await runDeployCheck(down, { root: dir })).problems[0]).toContain(`run the steps of the deploy script one by one, with \`bunx site-kit deploy-check ${down} --first-deploy\``);
     const r = await cli(dir, ["deploy-check", down, "--first-deploy"]);
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
@@ -346,14 +346,50 @@ describe("a live site that can't be read", () => {
     expect(planned.problems).toEqual([expect.stringContaining("the release plan says release 1 is live")]);
   });
 
-  it("--first-deploy is refused on a site that answers while its sitemap fails, and that refusal doesn't offer the flag", async () => {
-    const origin = await live({ "/": page(), "/sitemap.xml": { status: 503 } });
+  it("--first-deploy is refused on a site that answers with its own home page while its sitemap fails, and that refusal doesn't offer the flag", async () => {
+    const table = { "/sitemap.xml": { status: 503 } };
+    const origin = await live(table);
+    table["/"] = page(`<link rel="canonical" href="${origin}/">`);
     const { dir } = site({}, build(["/"]));
     const plain = await runDeployCheck(origin, { root: dir });
     expect(plain.problems).toEqual([expect.stringContaining("/sitemap.xml answered 503")]);
     expect(plain.problems[0]).not.toContain("--first-deploy");
     const flagged = await runDeployCheck(origin, { root: dir, firstDeploy: true });
-    expect(flagged.problems).toEqual([expect.stringContaining(`--first-deploy is for the launch of a site that answers nothing, and ${origin} answers`)]);
+    expect(flagged.problems).toEqual([expect.stringContaining(`--first-deploy is for the launch only, and ${origin} answers with this site's own home page`)]);
+  });
+
+  it("lets the launch through on a parked domain, where every address answers 200 with the parking page", async () => {
+    const parked = createServer((req, res) => res.writeHead(200, { "content-type": "text/html" }).end(page('<title>This domain is parked</title><link rel="canonical" href="https://parking.example/">')));
+    await new Promise((resolve) => parked.listen(0, "127.0.0.1", resolve));
+    try {
+      const origin = `http://127.0.0.1:${parked.address().port}`;
+      const { dir } = site({}, build([...LIVE, ...many(20)]));
+      expect((await runDeployCheck(origin, { root: dir })).problems).toEqual([expect.stringContaining("--first-deploy")]);
+      expect((await runDeployCheck(origin, { root: dir, firstDeploy: true })).problems).toEqual([]);
+    } finally {
+      parked.close();
+    }
+  });
+
+  it("a site with a recorded deploy (the live tag on origin) is never the launch", async () => {
+    const tagged = (files, built) => {
+      const made = site(files, built);
+      git(made.dir, "tag", "-a", "live", "-m", "live");
+      git(made.dir, "push", "origin", "refs/tags/live");
+      return made.dir;
+    };
+    const noSitemap = await runDeployCheck(await live({ "/": page() }), { root: tagged({}, build(["/"])) });
+    expect(noSitemap.problems).toEqual([expect.stringContaining("A deploy of this site was recorded (the live tag is on origin), and the live site answers with no sitemap")]);
+    const flagged = await runDeployCheck(down, { root: tagged({}, build(LIVE)), firstDeploy: true });
+    expect(flagged.problems).toEqual([expect.stringContaining("a deploy of this site was already recorded")]);
+    const unread = await runDeployCheck(down, { root: tagged({}, build(LIVE)) });
+    expect(unread.problems[0]).not.toContain("--first-deploy");
+    const neverFilled = { "docs/releases.json": { releaseEvery: 7, releases: [], pages: [...LIVE, ...many(10)].map((p) => ({ path: p, release: 1 })) }, ...HELD_JSON };
+    const origin = await liveSite(LIVE);
+    expect((await runDeployCheck(origin, { root: tagged(neverFilled, build([...LIVE, ...many(10)])) })).problems).toEqual([expect.stringContaining("adds 10 addresses")]);
+    const launching = await runDeployCheck(origin, { root: site(neverFilled, build([...LIVE, ...many(10)])).dir });
+    expect(launching.problems).toEqual([]);
+    expect(launching.summary).toContain("the batch rule is off (the launch: the plan's release 1 has no liveOn)");
   });
 
   it("an unknown option is an error, never ignored", async () => {
