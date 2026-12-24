@@ -1,0 +1,74 @@
+{
+  "step": "Step deploy-check",
+  "verdict": "fix first",
+  "device": "terminal (this step has no page, so no phone or browser run)",
+  "viewports": ["terminal, macOS zsh, Node, bun run"],
+  "findings": [
+    {
+      "severity": "high",
+      "viewport": "terminal",
+      "what": "I ran deploy-record again by hand, as the message told me to, and it recorded a commit that was never deployed. No warning, exit 0. The weekly publisher would build unfinished work from it.",
+      "evidence": "Temp repo with a stand-in wrangler, shown twice. (1) Commit 30833ed shipped; deploy-record failed with 'You are not authenticated ... Run `site-kit deploy-record` again, by hand, once that is fixed.' Another commit '7153dad wip, never deployed' was pushed, then deploy-record by hand printed 'tag live is on 7153dad with Cloudflare version 11111111-..., and pushed.' [exit 0]. (2) Version recorded on dc08f71, a new commit pushed without a deploy, deploy-record again: the tag moved to 05d43de with the same version [exit 0]. Only the failed-push message warns 'before anything else is committed here'; the not-signed-in and gradual-deployment messages don't. claude-workflow publish.mjs line 8 relies on the tag so that 'undeployed work on main never rides along'.",
+      "fix": "Let deploy-check note the commit it passed (a file inside .git), and let deploy-record tag that commit, or refuse and name both commits when HEAD has moved. Also refuse when the live tag already names this Cloudflare version on another commit. Add a test for each path."
+    },
+    {
+      "severity": "medium",
+      "viewport": "terminal",
+      "what": "My site has been live for weeks, its sitemap answers 404, and the check calls it 'the launch' and lets a build through that drops two live pages. With --first-deploy the same command tells me the site is live.",
+      "evidence": "Local live site with /, /a/ and /b/ answering 200, /sitemap.xml a 404, plan release 1 liveOn 2026-11-01, build with only /: 'Deploy check: the build has 1 address(es), 1 new (/); the live site has no sitemap (the launch)' [exit 0], run twice. With 10 new addresses: also exit 0. Same site with --first-deploy: 'the release plan says release 1 is live (it has a liveOn). Remove the flag.' [exit 1]. A live site with its sitemap only at /sitemap-index.xml and no robots.txt passes the same way with /b/ dropped. Medium, not high, because the live sitemap has to be missing first.",
+      "fix": "When the plan's release 1 has a liveOn, a missing live sitemap is a refusal ('the plan says this site is live, and its sitemap answers 404'), not a launch. Try the live site at the same three sitemap names the build is searched for. Correct the README line that lists the exemption."
+    },
+    {
+      "severity": "medium",
+      "viewport": "terminal",
+      "what": "On launch day it tells me to use --first-deploy, and there is nowhere to put it. I add it to the deploy script call and get the same refusal again.",
+      "evidence": "The README's script line with a stand-in deploy, domain not answering. `bun run <script>`: 'Only the very first deploy of a site that was never live takes --first-deploy.' [exit 1]. `bun run <script> --first-deploy`: bun adds the flag to the last command, deploy-record, so deploy-check prints the identical refusal [exit 1]. On a site that does answer, the same call puts the site live and then fails with 'deploy-record: Unknown option --first-deploy' [exit 1], so that deploy isn't recorded.",
+      "fix": "Say in the message and in the README how the launch is run: build, `site-kit deploy-check https://<domain> --first-deploy`, the deploy, `site-kit deploy-record`, one by one, and that the flag never goes in the script or on its call."
+    },
+    {
+      "severity": "medium",
+      "viewport": "terminal",
+      "what": "When a folder is behind, I get the same long paragraph once per page. I can't see which pages are missing or that it is one problem.",
+      "evidence": "Real case, a temp clone of quickvideocutter.com with its local build: 16 lines that differ only in the address, about 4,700 characters. 382 dropped pages on a local 782-page site: 383 lines, 106,254 characters, 'Deploy refused: 382 problem(s)'. The rule for too many new pages already does it well: one line, 8 addresses 'and 6 more'.",
+      "fix": "One problem for all dropped addresses: the count, the addresses (each on a short line, or capped with 'and N more' on a big site), then the way out once."
+    },
+    {
+      "severity": "medium",
+      "viewport": "terminal",
+      "what": "The check says nothing while it reads the live site, and if the site hangs it just sits there.",
+      "evidence": "A local server that accepts the connection and never answers: still running after 60,001 ms with no output, stopped by me. gcamapk.io, live: 8.68 s with an empty screen. The small sites take 0.7 to 1.5 s, which is fine.",
+      "fix": "A time limit per request (for example 20 s) that ends in the existing 'The live site can't be read' refusal, and one start line ('Reading the live sitemap of https://<domain> ...')."
+    },
+    {
+      "severity": "low",
+      "viewport": "terminal",
+      "what": "Easy typing mistakes get odd answers.",
+      "evidence": "`deploy-check squarefitimage.com`: 'Unknown option squarefitimage.com.' Two domains: only the usage line, no reason. `--help`: 'Unknown option --help.' with exit 1. `--dist` with no folder: 'the folder the audited build was written to', though nothing is audited here.",
+      "fix": "Say 'write the domain with https://', say 'one domain at a time', print the usage with exit 0 for --help, and drop 'audited' from the --dist message."
+    },
+    {
+      "severity": "low",
+      "viewport": "terminal",
+      "what": "The passing line reads wrong when there is nothing to compare.",
+      "evidence": "Home page without codes: '0 live code(s) are in the build', which sounds like codes are missing. A domain that doesn't answer, with --first-deploy: 'the live site has no sitemap (the launch)', although the site was never read.",
+      "fix": "'the live home page has no codes to compare', and 'the live site didn't answer (the launch)'."
+    },
+    {
+      "severity": "low",
+      "viewport": "terminal",
+      "what": "Two deploy-record messages are untidy, and one hides the reason.",
+      "evidence": "No network with an ssh remote: 'failed: Please make sure you have the correct access rights and the repository exists.. The site is live', so the host error is cut off and there are two full stops. With an https remote, which the five sites I checked use, the reason is shown. Gradual deployment: the message says to run `site-kit deploy-record` again twice.",
+      "fix": "Print git's 'fatal:' or 'ssh:' line instead of the last two lines, strip its full stop, and say the re-run once."
+    }
+  ],
+  "suspected": [
+    "Windows: neither command was run there (already open item 13).",
+    "How long a hanging live site really holds the check: I stopped it at 60 s; no time limit is set in checks/audit/fetch.mjs."
+  ],
+  "passed": [
+    "Unchanged builds pass against the live squarefitimage.com, nonogramstoday.com, morsecodeconvert.com and fontgeneratorcopy.com (temp clones, 0.7 to 1.3 s).",
+    "Refused with a message that says what to do: a deleted page, 7 new pages, missing codes, the wrong domain, uncommitted changes, an unpushed commit, a held page, an unplanned page, a 503, an unknown domain, --first-deploy on a live site. Exactly 6 new pages pass.",
+    "deploy-record with the real `wrangler deployments status --json` of squarefitimage.com, read-only, in a temp clone with a local remote: annotated tag live on 88c0452 with version 57a299ec-d6bf-419e-91cc-276b6e324d4e, 5.4 s. Nothing was pushed to GitHub, so open item 11 stays open.",
+    "The whole script line in order with a stand-in deploy: exit 0, tag written. The tag push starts no CI on the sites: their ci.yml runs on pushes to main only."
+  ]
+}

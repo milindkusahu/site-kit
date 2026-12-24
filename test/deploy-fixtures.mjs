@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { noteChecked } from "../checks/deploy/git.mjs";
 import { tmp } from "./tmp.mjs";
 
 // The developer's own git settings (signing, hooks, a default branch name) stay out of the tests.
@@ -33,7 +34,7 @@ export function build(paths, { head = "", origin = "https://example.com" } = {})
 }
 
 /** A committed and pushed site: `files` are committed, `built` (dist, node_modules) is git-ignored. Returns { dir, remote }. */
-export function site(files = {}, built = {}) {
+export function site(files = {}, built = {}, { checked = false } = {}) {
   const dir = tmp("deploy-site-");
   const remote = tmp("deploy-remote-");
   git(remote, "init", "--bare", "-b", "main");
@@ -44,6 +45,8 @@ export function site(files = {}, built = {}) {
   git(dir, "remote", "add", "origin", remote);
   git(dir, "push", "-u", "origin", "main");
   write(dir, built);
+  // As after `site-kit deploy-check` passed for this commit, a minute before the deploy.
+  if (checked) noteChecked(dir, new Date(Date.now() - 60_000));
   return { dir, remote };
 }
 

@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { createServer } from "node:http";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { readChecked } from "../checks/deploy/git.mjs";
 import { runDeployCheck } from "../checks/deploy/check.mjs";
-import { deployProblems, redirectTest, trackingCodes } from "../checks/deploy/compare.mjs";
+import { deployProblems, noSitemapProblems, redirectTest, trackingCodes } from "../checks/deploy/compare.mjs";
 import { RELEASE_CAP } from "../checks/plan/macro.mjs";
 import { build, closeServers, GIT_ENV, git, live, liveSite, page, site, urlset, write } from "./deploy-fixtures.mjs";
 
@@ -41,7 +43,7 @@ describe("rule 1: a deploy adds at most a batch", () => {
   it("never counts an address that was live before the move (liveFrom), however many there are", () => {
     const moved = many(700, "old");
     const plan = livePlan({ liveAddresses: moved });
-    const { added, problems } = deployProblems({ live: null, built: [...LIVE, ...moved, "/about/"], plan, isBuilt: () => true });
+    const { added, problems } = deployProblems({ live: [], built: [...LIVE, ...moved, "/about/"], plan, isBuilt: () => true });
     expect(problems).toEqual([]);
     expect(added).toEqual(["/", "/a/", "/about/", "/b/"]);
     const onLive = deployProblems({ live: LIVE, built: [...LIVE, ...moved, ...many(RELEASE_CAP)], plan });
@@ -90,6 +92,26 @@ describe("rule 3: no live address is dropped", () => {
     }
   });
 
+  it("doesn't take a rule from an address to itself for a redirect away, written as a pattern or with another host", () => {
+    for (const rules of ["/* /:splat/ 301", "/:page /:page/ 301\n/blog/:slug /blog/:slug/ 301", "https://www.example.com/* https://example.com/:splat 301", "https://www.example.com/b/ https://example.com/b/ 301"]) {
+      expect(deployProblems({ live: ["/", "/b/", "/blog/one/"], built: ["/"], redirected: redirectTest(rules) }).problems, rules).toEqual([expect.stringContaining("2 addresses are in the live sitemap")]);
+    }
+  });
+
+  it("names every dropped address in one problem, with the way out once", () => {
+    const { problems } = deployProblems({ live: ["/", ...many(40, "page")], built: ["/"] });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^40 addresses are in the live sitemap and missing from the build, with no redirect \(\/page-1\/, .*\/page-30\/ and 10 more\): this deploy would turn them into 404s\./);
+    expect(problems[0].match(/_redirects/g)).toHaveLength(1);
+  });
+
+  it("a site its plan calls live that answers with no sitemap isn't the launch", () => {
+    expect(noSitemapProblems(null, livePlan())).toEqual([expect.stringContaining("The release plan says this site is live")]);
+    expect(noSitemapProblems(null, { releases: [], pages: [] })).toEqual([]);
+    expect(noSitemapProblems(null, null)).toEqual([]);
+    expect(noSitemapProblems([], livePlan())).toEqual([]);
+  });
+
   it("doesn't take a page's own trailing-slash rule for a redirect away", () => {
     const redirected = redirectTest("/b /b/ 301\n/b/index.html /b/ 301\n");
     expect(redirected("/b/")).toBe(false);
@@ -107,8 +129,8 @@ describe("rule 3: no live address is dropped", () => {
 
   it("refuses the cutover while a locked address is neither built nor redirected", () => {
     const plan = livePlan({ liveAddresses: ["/old-1/", "/old-2/", "/old-3/"] });
-    const { problems } = deployProblems({ live: null, built: [...LIVE, "/old-1/"], plan, redirected: redirectTest("/old-2/ /a/ 301") });
-    expect(problems).toEqual([expect.stringMatching(/^\/old-3\/ was live before the move/)]);
+    const { problems } = deployProblems({ live: [], built: [...LIVE, "/old-1/"], plan, redirected: redirectTest("/old-2/ /a/ 301") });
+    expect(problems).toEqual([expect.stringMatching(/^\/old-3\/ is in the plan's liveFrom list \(live before the move\) and neither built nor redirected\./)]);
   });
 });
 
@@ -131,7 +153,7 @@ describe("site-kit deploy-check against a live site", () => {
     const r = await cli(dir, ["deploy-check", origin]);
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
-    expect(r.stdout).toBe("Deploy check: the build has 3 address(es), 0 new; all 3 live address(es) are built or redirected; 2 live code(s) are in the build.\n");
+    expect(r.stdout).toBe(`Deploy check: reading ${origin} and the build ...\nDeploy check: the build has 3 address(es), 0 new; all 3 live address(es) are built or redirected; all 2 live code(s) are in the build.\n`);
   });
 
   it("refuses (exit 1) a build with one page deleted, and names the page", async () => {
@@ -139,7 +161,6 @@ describe("site-kit deploy-check against a live site", () => {
     const { dir } = site({}, build(["/", "/a/"]));
     const r = await cli(dir, ["deploy-check", origin]);
     expect(r.code).toBe(1);
-    expect(r.stdout).toBe("");
     expect(r.stderr).toMatch(/^Deploy refused: 1 problem\(s\)\. Nothing was deployed\.\n {2}\/b\/ is in the live sitemap and missing from the build/);
   });
 
@@ -164,7 +185,7 @@ describe("site-kit deploy-check against a live site", () => {
     const hybrid = site({}, { ...build(["/"]), "dist/sitemap.xml": urlset("https://example.com", LIVE), "dist/_worker.js/index.js": "export default {}" });
     expect((await runDeployCheck(origin, { root: hybrid.dir })).problems).toEqual([]);
     rmSync(path.join(hybrid.dir, "dist/_worker.js"), { recursive: true });
-    expect((await runDeployCheck(origin, { root: hybrid.dir })).problems).toHaveLength(2);
+    expect((await runDeployCheck(origin, { root: hybrid.dir })).problems).toEqual([expect.stringMatching(/^2 addresses are in the live sitemap and missing from the build, with no redirect \(\/a\/, \/b\/\)/)]);
   });
 
   it("passes that build once _redirects sends the page elsewhere", async () => {
@@ -247,6 +268,17 @@ describe("site-kit deploy-check against a live site", () => {
     expect((await runDeployCheck(failing, { root: dir })).problems).toEqual([expect.stringContaining("/dead.xml answered 503")]);
   });
 
+  it("refuses a build that drops pages of a site whose plan says it is live, when the live sitemap answers 404", async () => {
+    const origin = await live({ "/": page() });
+    const { dir } = site({ "docs/releases.json": livePlan(), ...HELD_JSON }, build(["/"]));
+    expect((await runDeployCheck(origin, { root: dir })).problems).toEqual([expect.stringContaining("The release plan says this site is live")]);
+  });
+
+  it("finds a live sitemap that is only at /sitemap-index.xml, with no robots.txt", async () => {
+    const origin = await liveSite([], { routes: (o) => ({ "/sitemap.xml": { status: 404 }, "/sitemap-index.xml": urlset(o, LIVE) }) });
+    expect((await runDeployCheck(origin, { root: site({}, build(["/", "/a/"])).dir })).problems).toEqual([expect.stringMatching(/^\/b\/ is in the live sitemap/)]);
+  });
+
   it("reads the build's own sitemap index", async () => {
     const origin = await liveSite(["/", "/a/", "/es/a/"]);
     const index = `<?xml version="1.0"?><sitemapindex><sitemap><loc>https://example.com/sitemap-pages.xml</loc></sitemap><sitemap><loc>https://example.com/sitemap-es.xml</loc></sitemap></sitemapindex>`;
@@ -296,10 +328,13 @@ describe("a live site that can't be read", () => {
     expect((await runDeployCheck(origin, { root: site({}, build(LIVE)).dir })).problems).toEqual([expect.stringContaining("answered 200 with no readable page")]);
   });
 
-  it("--first-deploy lets the launch through", async () => {
-    const r = await cli(site({}, build([...LIVE, ...many(20)])).dir, ["deploy-check", down, "--first-deploy"]);
+  it("--first-deploy lets the launch through, and the refusal without it says how the launch is run", async () => {
+    const { dir } = site({}, build([...LIVE, ...many(20)]));
+    expect((await runDeployCheck(down, { root: dir })).problems[0]).toContain(`run the steps of the deploy script one by one, with \`site-kit deploy-check ${down} --first-deploy\``);
+    const r = await cli(dir, ["deploy-check", down, "--first-deploy"]);
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
+    expect(r.stdout).toContain("the live site didn't answer (the launch, --first-deploy); the live home page has no Analytics or verification code to compare");
   });
 
   it("--first-deploy is refused on a site that is live, and on one whose plan says release 1 is live", async () => {
@@ -315,7 +350,52 @@ describe("a live site that can't be read", () => {
     const r = await cli(site({}, build(LIVE)).dir, ["deploy-check", down, "--no-codes"]);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain("Unknown option --no-codes");
+    const bare = await cli(site().dir, ["deploy-check", "example.com"]);
+    expect(bare.stderr).toContain('Write the site\'s address with https:// (got "example.com")');
+    expect((await cli(site().dir, ["deploy-check", "https://a.example", "https://b.example"])).stderr).toContain("One site at a time");
+    const help = await cli(site().dir, ["deploy-check", "--help"]);
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("Usage: site-kit deploy-check");
     expect((await cli(site().dir, ["deploy-check"])).stderr).toContain("Usage: site-kit deploy-check");
+  });
+});
+
+describe("a live site that never answers", () => {
+  it("is refused after 30 s a request, not waited for", async () => {
+    const hanging = createServer(() => {});
+    await new Promise((resolve) => hanging.listen(0, "127.0.0.1", resolve));
+    const { dir } = site({}, build(LIVE));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const run = runDeployCheck(`http://127.0.0.1:${hanging.address().port}`, { root: dir });
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect((await run).problems).toEqual([expect.stringContaining("/sitemap.xml didn't answer in 30 s")]);
+    } finally {
+      vi.useRealTimers();
+      hanging.closeAllConnections();
+      hanging.close();
+    }
+  });
+});
+
+describe("the commit that passed is noted for deploy-record", () => {
+  it("notes HEAD when the check passes, and forgets it when a later check refuses", async () => {
+    const origin = await liveSite(LIVE);
+    const { dir } = site({ "a.txt": "1" }, build(LIVE));
+    expect(readChecked(dir)).toBe(null);
+    expect((await runDeployCheck(origin, { root: dir })).problems).toEqual([]);
+    expect(readChecked(dir).commit).toBe(git(dir, "rev-parse", "HEAD"));
+    expect(git(dir, "status", "--porcelain")).toBe("");
+    write(dir, { "a.txt": "2" });
+    expect((await runDeployCheck(origin, { root: dir })).problems).toHaveLength(1);
+    expect(readChecked(dir)).toBe(null);
+  });
+
+  it("notes nothing in the publisher's checkout", async () => {
+    const origin = await liveSite(LIVE);
+    const { dir } = site({}, build(LIVE));
+    expect((await runDeployCheck(origin, { root: dir, env: { SITE_KIT_PUBLISHER: "1" } })).problems).toEqual([]);
+    expect(readChecked(dir)).toBe(null);
   });
 });
 

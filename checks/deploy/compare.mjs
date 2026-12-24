@@ -33,8 +33,11 @@ export function redirectTest(text) {
     const [from, to] = line.trim().split(/\s+/);
     if (!from || from.startsWith("#") || !to) continue;
     const source = pathOnly(from);
+    // To itself: the same path apart from the last slash, also as a pattern (/* to /:splat/) or on another host (www to the apex).
+    const same = addressKey(source) === addressKey(pathOnly(to).replace(/:splat\b/g, "*"));
+    if (same) continue;
     if (/[*:]/.test(source)) patterns.push(patternOf(source));
-    else if (addressKey(source) !== addressKey(pathOnly(to))) exact.add(addressKey(source));
+    else exact.add(addressKey(source));
   }
   return (address) => {
     const key = addressKey(address);
@@ -43,12 +46,18 @@ export function redirectTest(text) {
 }
 
 const keys = (list) => new Set(arr(list).map(addressKey));
-const some = (list, max = 8) => (list.length > max ? `${list.slice(0, max).join(", ")} and ${list.length - max} more` : list.join(", "));
+const some = (list, max = 30) => (list.length > max ? `${list.slice(0, max).join(", ")} and ${list.length - max} more` : list.join(", "));
 
 /** The launch: nothing is live to compare a batch with, or the plan says release 1 was never recorded as live. */
 export function isLaunch(liveSitemap, plan) {
   if (liveSitemap === null) return true;
   return Array.isArray(plan?.releases) && !plan.releases.some((r) => r.n === 1 && isDate(r.liveOn));
+}
+
+// A site its plan calls live (release 1 has a liveOn) that answers with no sitemap isn't launching: there is nothing to compare the build with.
+export function noSitemapProblems(live, plan) {
+  if (live !== null || !arr(plan?.releases).some((r) => r.n === 1 && isDate(r.liveOn))) return [];
+  return ["The release plan says this site is live (release 1 has a liveOn), and the live site answers with no sitemap (/sitemap.xml, /sitemap-index.xml, /sitemap_index.xml, or one named in robots.txt), so the build can't be compared with what is live. Put the sitemap back first."];
 }
 
 function capProblems(added, launch) {
@@ -71,10 +80,13 @@ function planProblems(added, plan) {
 
 function goneProblems({ live, lock, isBuilt, redirected }) {
   const missing = (key) => !isBuilt(key) && !redirected(key);
-  const way = "If it was removed on purpose, redirect it in _redirects (a 301 to the page that replaces it); if this folder is behind, pull and build again.";
+  const dropped = [...live].filter(([key]) => missing(key)).map(([, address]) => address);
+  const locked = [...lock].filter(([key]) => !live.has(key) && missing(key)).map(([, address]) => address);
+  const one = (list) => (list.length === 1 ? `${list[0]} is` : `${list.length} addresses are`);
+  const names = (list) => (list.length === 1 ? "" : ` (${some(list)})`);
   return [
-    ...[...live].filter(([key]) => missing(key)).map(([, address]) => `${address} is in the live sitemap and missing from the build, with no redirect: this deploy would turn it into a 404. ${way}`),
-    ...[...lock].filter(([key]) => !live.has(key) && missing(key)).map(([, address]) => `${address} was live before the move (the plan's liveFrom list) and is neither built nor redirected. Build it, or redirect it in _redirects.`),
+    ...(dropped.length ? [`${one(dropped)} in the live sitemap and missing from the build, with no redirect${names(dropped)}: this deploy would turn ${dropped.length === 1 ? "it" : "them"} into 404s. If a page was removed on purpose, redirect it in _redirects (a 301 to the page that replaces it); if this folder is behind, pull and build again.`] : []),
+    ...(locked.length ? [`${one(locked)} in the plan's liveFrom list (live before the move) and neither built nor redirected${names(locked)}. Build each one, or redirect it in _redirects.`] : []),
   ];
 }
 

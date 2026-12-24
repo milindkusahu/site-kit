@@ -115,10 +115,17 @@ async function batches() {
 async function deployCheck() {
   const { runDeployCheck } = await kitModule("checks/deploy/check.mjs");
   const usage = "Usage: site-kit deploy-check https://<domain> [--dist <folder>] [--first-deploy]  (in cf:deploy, after the build and before the deploy)";
-  const dist = rest.includes("--dist") ? distFor(rest) : undefined;
+  if (rest.includes("--help")) return process.stdout.write(`${usage}\n`) && 0;
+  const at = rest.indexOf("--dist");
+  const dist = at >= 0 ? rest[at + 1] : undefined;
+  if (at >= 0 && (!dist || dist.startsWith("--"))) throw new Error("--dist needs a folder: --dist <folder> (the build that gets deployed).");
   const origins = rest.filter((a) => /^https?:\/\//.test(a));
-  const unknown = rest.filter((a) => !origins.includes(a) && a !== "--dist" && a !== dist && a !== "--first-deploy");
-  if (origins.length !== 1 || unknown.length > 0) throw new Error(unknown.length > 0 ? `Unknown option ${unknown[0]}. ${usage}` : usage);
+  const others = rest.filter((a, i) => !origins.includes(a) && a !== "--first-deploy" && (at < 0 || (i !== at && i !== at + 1)));
+  const option = others.find((a) => a.startsWith("--"));
+  if (option) throw new Error(`Unknown option ${option}. ${usage}`);
+  if (others.length > 0) throw new Error(`Write the site's address with https:// (got "${others[0]}"). ${usage}`);
+  if (origins.length !== 1) throw new Error(origins.length > 1 ? `One site at a time (got ${origins.join(" and ")}). ${usage}` : usage);
+  process.stdout.write(`Deploy check: reading ${new URL(origins[0]).origin} and the build ...\n`);
   const { problems, summary } = await runDeployCheck(origins[0], { dist, firstDeploy: rest.includes("--first-deploy") });
   if (problems.length > 0) {
     process.stderr.write(`Deploy refused: ${problems.length} problem(s). Nothing was deployed.\n${problems.map((p) => `  ${p}`).join("\n")}\n`);

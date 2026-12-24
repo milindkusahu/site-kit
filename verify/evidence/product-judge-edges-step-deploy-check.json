@@ -1,0 +1,5 @@
+{
+  "step": "Step deploy-check",
+  "verdict": "ship",
+  "nothingToSee": "site-kit is a command-line library with no page to open. git diff main...HEAD at 7e8d69e changes no file under src, dist, assets, headers or eslint (what a site can put in a page), and no .html, .css, .astro, .tsx or image file. It adds two terminal commands (checks/deploy/, bin/site-kit.mjs), exports one existing function in checks/audit/technical.mjs, and changes tests, README and docs. Only bin/site-kit.mjs and the tests import checks/deploy, so a visitor of a site on 3.6.0 sees the same pages as on 3.5.2."
+}

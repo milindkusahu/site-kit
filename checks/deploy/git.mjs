@@ -1,10 +1,14 @@
 // Is HEAD what gets deployed? The `live` tag names a commit, and the weekly publisher builds from it next week.
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
 export const git = (root, ...args) => {
   const r = spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
   return { ok: r.status === 0, out: String(r.stdout ?? "").trimEnd(), err: String(r.stderr ?? r.error?.message ?? "").trim() };
 };
+
+export const isPushed = (root, commit) => git(root, "branch", "-r", "--contains", commit).out !== "";
 
 /** Why HEAD isn't what this folder would deploy: [] or one line per reason. */
 export function headProblems(root) {
@@ -13,6 +17,36 @@ export function headProblems(root) {
   if (!status.ok) return [`git status failed: ${status.err}`];
   const changed = status.out.split("\n").filter(Boolean);
   if (changed.length > 0) return [`The folder has ${changed.length} uncommitted change(s) (${changed.slice(0, 5).map((l) => l.slice(3)).join(", ")}${changed.length > 5 ? ", ..." : ""}), so the commit isn't what the build was made from.`];
-  if (git(root, "branch", "-r", "--contains", "HEAD").out === "") return ["HEAD isn't pushed (no remote branch has this commit), so the other machine and the publisher can't build it."];
+  if (!isPushed(root, "HEAD")) return ["HEAD isn't pushed (no remote branch has this commit), so the other machine and the publisher can't build it."];
   return [];
+}
+
+// The note lives inside .git: never committed, never in the build, and each worktree has its own.
+function checkedFile(root) {
+  const rel = git(root, "rev-parse", "--git-path", "site-kit-deploy-check");
+  return rel.ok ? path.resolve(root, rel.out) : null;
+}
+
+/** deploy-check passed for HEAD: deploy-record tags this commit, also when it runs later and HEAD has moved. */
+export function noteChecked(root, now = new Date()) {
+  const file = checkedFile(root);
+  if (file) writeFileSync(file, `${JSON.stringify({ commit: git(root, "rev-parse", "HEAD").out, at: now.toISOString() })}\n`);
+}
+
+/** A refused check approves nothing: an older note must not let the next deploy-record through. */
+export function forgetChecked(root) {
+  const file = checkedFile(root);
+  if (file) rmSync(file, { force: true });
+}
+
+/** { commit, at } of the last check that passed here, or null. */
+export function readChecked(root) {
+  const file = checkedFile(root);
+  if (!file || !existsSync(file)) return null;
+  try {
+    const note = JSON.parse(readFileSync(file, "utf8"));
+    return /^[0-9a-f]{40,64}$/.test(note.commit) && Number.isFinite(Date.parse(note.at)) ? note : null;
+  } catch {
+    return null;
+  }
 }

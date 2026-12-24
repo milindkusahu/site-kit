@@ -2,18 +2,29 @@
 // Every deploy passes here: a session's, one by hand in a terminal, and the weekly publisher's.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { follow } from "../audit/fetch.mjs";
+import { follow as followUrl } from "../audit/fetch.mjs";
 import { locsOf } from "../audit/technical.mjs";
 import { readReleasePlan } from "../plan/held-files.mjs";
 import { addressKey, isAdopted, isDate } from "../plan/util.mjs";
-import { deployProblems, isLaunch, redirectTest, trackingCodes } from "./compare.mjs";
-import { headProblems } from "./git.mjs";
+import { deployProblems, isLaunch, noSitemapProblems, redirectTest, trackingCodes } from "./compare.mjs";
+import { forgetChecked, headProblems, noteChecked } from "./git.mjs";
 
 const SITEMAPS = ["sitemap.xml", "sitemap-index.xml", "sitemap_index.xml"];
 const TEXT_FILE = /\.(html|js|mjs|json|txt)$/;
 const isIndex = (xml) => /<sitemapindex[\s>]/.test(xml);
 const isSitemap = (xml) => isIndex(xml) || /<urlset[\s>]/.test(xml);
 const bareHost = (url) => new URL(url).host.replace(/^www\./i, "").toLowerCase();
+
+const REQUEST_MS = 30_000;
+
+// A live site that never answers must end in a refusal, not in a terminal that sits there.
+function follow(url) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${url} didn't answer in ${REQUEST_MS / 1000} s`)), REQUEST_MS);
+  });
+  return Promise.race([followUrl(url), late]).finally(() => clearTimeout(timer));
+}
 
 const sitemapIn = (dir) => SITEMAPS.map((name) => path.join(dir, name)).find((file) => existsSync(file));
 
@@ -52,13 +63,17 @@ async function namedInRobots(origin) {
   return named && bareHost(named) === bareHost(origin) ? named : undefined;
 }
 
+// /sitemap.xml first, as the audit reads it; then the two other names a build may use, then the one robots.txt names.
 async function firstSitemap(origin) {
-  const url = `${origin}/sitemap.xml`;
-  const first = await follow(url);
-  if (first.status === 200 && isSitemap(first.body)) return first.body;
+  const answers = [];
+  for (const name of SITEMAPS) {
+    const res = await follow(`${origin}/${name}`);
+    if (res.status === 200 && isSitemap(res.body)) return res.body;
+    answers.push(res);
+  }
   const named = await namedInRobots(origin);
-  if (named && named !== url) return sitemapBody(await follow(named), named);
-  return gone(first) ? null : sitemapBody(first, url);
+  if (named) return sitemapBody(await follow(named), named);
+  return gone(answers[0]) ? null : sitemapBody(answers[0], `${origin}/sitemap.xml`);
 }
 
 // A child the live index names that answers 404, or with a page instead of a sitemap (WordPress redirects a dead one to the home page),
@@ -148,7 +163,7 @@ function firstDeployProblems(live, plan, origin) {
 
 function unreadProblems(live, origin, firstDeploy) {
   if (!live.unread || firstDeploy) return [];
-  return [`The live site can't be read (${live.unread}), so this build can't be compared with it. Try again when ${origin} answers. Only the very first deploy of a site that was never live takes --first-deploy.`];
+  return [`The live site can't be read (${live.unread}), so this build can't be compared with it. Try again when ${origin} answers. Only the launch of a site that was never live goes without the comparison: run the steps of the deploy script one by one, with \`site-kit deploy-check ${origin} --first-deploy\` as the check (the flag never goes in the script: it is refused once the site is live).`];
 }
 
 function compare({ live, dir, plan, root }) {
@@ -157,10 +172,13 @@ function compare({ live, dir, plan, root }) {
   const redirected = redirectTest(existsSync(redirects) ? readFileSync(redirects, "utf8") : "");
   const sitemap = live.unread ? null : live.sitemap;
   const { added, problems } = deployProblems({ live: sitemap, built, isBuilt: servedBy(dir, built), redirected, plan, adopted: isAdopted(root) });
+  if (!live.unread) problems.unshift(...noSitemapProblems(sitemap, plan));
   const codes = trackingCodes(live.home ?? "");
   const lacking = missingCodes(live.home ?? "", dir);
   if (lacking.length > 0) problems.push(`The live home page has Analytics, ads or verification code(s) the build doesn't: ${lacking.join(", ")}. This deploy would remove them. The build reads them from .env.production, which this folder may lack: restore it, then build again.`);
-  const summary = `the build has ${new Set(built.map(addressKey)).size} address(es), ${added.length} new${added.length ? ` (${added.join(", ")})` : ""}; ${sitemap === null ? "the live site has no sitemap (the launch)" : `all ${sitemap.length} live address(es) are built or redirected`}; ${codes.length} live code(s) are in the build${live.skipped?.length ? `; ${live.skipped.length} child sitemap(s) the live index names aren't there and list nothing (${live.skipped.join(", ")})` : ""}`;
+  const liveLine = live.unread ? "the live site didn't answer (the launch, --first-deploy)" : sitemap === null ? "the live site has no sitemap (the launch)" : `all ${sitemap.length} live address(es) are built or redirected`;
+  const codeLine = codes.length === 0 ? "the live home page has no Analytics or verification code to compare" : `all ${codes.length} live code(s) are in the build`;
+  const summary = `the build has ${new Set(built.map(addressKey)).size} address(es), ${added.length} new${added.length ? ` (${added.join(", ")})` : ""}; ${liveLine}; ${codeLine}${live.skipped?.length ? `; ${live.skipped.length} child sitemap(s) the live index names aren't there and list nothing (${live.skipped.join(", ")})` : ""}`;
   return { problems, summary };
 }
 
@@ -173,7 +191,11 @@ export async function runDeployCheck(origin, { root = process.cwd(), dist, first
   const plan = readReleasePlan(root);
   const live = await readLive(base, plan);
   const before = [...unreadProblems(live, base, firstDeploy), ...(firstDeploy ? firstDeployProblems(live, plan, base) : [])];
-  const head = env.SITE_KIT_PUBLISHER === "1" ? [] : headProblems(root).map((p) => `${p} Commit and push, then deploy again: the deploy is recorded as this commit.`);
-  const { problems, summary } = compare({ live, dir: buildFolder(root, dist), plan, root });
-  return { problems: [...before, ...head, ...problems], summary };
+  const publisher = env.SITE_KIT_PUBLISHER === "1";
+  const head = publisher ? [] : headProblems(root).map((p) => `${p} Commit and push, then deploy again: the deploy is recorded as this commit.`);
+  const compared = compare({ live, dir: buildFolder(root, dist), plan, root });
+  const problems = [...before, ...head, ...compared.problems];
+  // deploy-record tags the commit that passed here, so a later run of it can't record whatever HEAD has become.
+  if (!publisher) (problems.length === 0 ? noteChecked : forgetChecked)(root);
+  return { problems, summary: compared.summary };
 }
