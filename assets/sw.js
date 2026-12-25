@@ -2,6 +2,7 @@ const VERSION = "v2";
 const PAGES = `pages-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 const OFFLINE = "/offline/";
+const LOCAL_FILE = /["\s](\/[\w./-]+\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico))(?=["\s])/g;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(PAGES).then((cache) => cache.add(OFFLINE)).then(() => self.skipWaiting()));
@@ -55,6 +56,23 @@ function staleWhileRevalidate(event) {
   event.waitUntil(refresh.catch(() => undefined));
   return caches.match(request).then((hit) => hit ?? refresh);
 }
+
+// The first page of a first visit loads before this worker controls it, so that page asks to be saved.
+// Its files are stored first, so a saved page always opens with its styles.
+async function savePage(address) {
+  const response = await fetch(address);
+  if (!response.ok) return;
+  const html = await response.clone().text();
+  const files = new Set(Array.from(html.matchAll(LOCAL_FILE), (match) => match[1]));
+  const assets = await caches.open(ASSETS);
+  await Promise.allSettled(Array.from(files, (file) => assets.add(file)));
+  const pages = await caches.open(PAGES);
+  await pages.put(pageKey({ url: address }), response);
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data === "save-page" && event.source?.url) event.waitUntil(savePage(event.source.url).catch(() => undefined));
+});
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;

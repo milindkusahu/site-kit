@@ -30,6 +30,38 @@ function worker(respond) {
   };
 }
 
+async function sendMessage(data, url, respond) {
+  const added = [];
+  const saved = new Map();
+  const cache = { put: async (key, res) => void saved.set(key, res), add: async (file) => void added.push(file) };
+  const listeners = {};
+  const self = { location: { origin: ORIGIN }, addEventListener: (type, fn) => void (listeners[type] = fn) };
+  vm.runInNewContext(source, { self, caches: { open: async () => cache }, fetch: async (address) => respond(address), URL, Promise });
+  let work = Promise.resolve();
+  listeners.message?.({ data, source: { url }, waitUntil: (p) => void (work = p) });
+  await work;
+  return { added, saved: [...saved.keys()] };
+}
+
+describe("the first page of a first visit", () => {
+  const html = '<link href="/_astro/a.css"><img src="/i/b.webp" srcset="/i/b-640.webp 640w, /i/b.webp 1120w"><meta content="https://site.example/og/c.png"><a href="/kontak/">';
+
+  it("is saved with its own files, under its path without the query, when it asks", async () => {
+    const { added, saved } = await sendMessage("save-page", `${ORIGIN}/tool/?text=secret`, () => new Response(html));
+    expect(saved).toEqual([`${ORIGIN}/tool/`]);
+    expect(added).toEqual(["/_astro/a.css", "/i/b.webp", "/i/b-640.webp"]);
+  });
+
+  it("isn't saved when it is an error page, the network fails or the message is another one", async () => {
+    const answers = [
+      await sendMessage("save-page", `${ORIGIN}/gone/`, () => new Response(html, { status: 404 })),
+      await sendMessage("save-page", `${ORIGIN}/tool/`, () => Promise.reject(new TypeError("offline"))),
+      await sendMessage("hello", `${ORIGIN}/tool/`, () => new Response(html)),
+    ];
+    expect(answers).toEqual(answers.map(() => ({ added: [], saved: [] })));
+  });
+});
+
 describe("service worker", () => {
   it("doesn't keep serving an asset error after the origin recovers", async () => {
     let up = false;
