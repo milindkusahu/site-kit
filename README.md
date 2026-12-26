@@ -194,10 +194,18 @@ A tool site's pages exist to give the visitor a tool. On 2026-12-14 quickvideocu
 - `content/page-type`: an indexable page whose `<main>` has no `data-page-type`, or one that isn't a content type (home, tool, howto, comparison, explainer, hub) or a trust type (legal, contact, changelog, about, author, utility). The gate fails closed: before 3.0.0 such a page silently skipped every content check.
 - `content/own-image`: a content page with no image used only on that page, in its language (two for a how-to). Author photos and an illustration shared by several pages don't count; a translation may reuse its own page's screenshot. A `<video>` counts. Hubs are exempt. An optimized Next.js image counts as the file in its `url` parameter (3.0.1).
 - `content/shared-text`: a content page with 5 or more sentences of 12+ words where over 30% of them also appear on another page in the same language.
-- `content/tool-length`: a tool page with more than 1,000 words of copy outside `[data-tool]`, or a tool or home page over its brief's `maxWords`.
+- `content/tool-length`: a tool page with more than 1,000 words of copy outside `[data-tool]`, or a tool or home page over its brief's `maxWords` (or, for a page without a brief, its limit in `docs/seo/text-limits.json`, below).
 - `content/serves-tool`: a guide (howto, comparison, explainer) whose brief names `servesTool` and that doesn't link to it before the second h2.
 
 `bun run plan` fails a tool or home brief without `maxWords` at or under the median competitor (`minWords` no longer applies to them, and the audit's `content/depth` skips them), a guide brief without `servesTool` (a tool or home page in the silo, linked in `internalLinks`) or without `approved: { "on": "YYYY-MM-DD", "by": "<judge and judgement id, or Milind>" }`, and more than 2 guides serving one tool.
+
+### Room for what competitors miss, and pages that rank (3.9.0+)
+
+- **`openGaps`.** A tool or home brief may set `maxWords` above the median competitor by up to 20%, or 100 words where that is more, when it lists what the top results leave open: `"openGaps": [{ "what", "missingFrom", "evidence": { "source", "text" }, "filledBy" }]`. `missingFrom` names at least 3 pages from the brief's `competitors`, `evidence.source` is `gsc`, `paa`, `ai-fanout` or `reddit` with the query or question as `text`, and `filledBy` is `feature`, `image`, `table` or `text`. At least one gap must be filled by text or a table, because a feature or an image needs no extra words. The brief's older `gaps` field is something else (topics the competitors cover and our outline didn't) and makes no room. Without `openGaps` the median stays the ceiling, so an older brief passes as before.
+- **`docs/seo/text-limits.json`** holds the same fields for pages without a brief, on a site that has no silo: `{ "pages": [{ "path", "type", "query", "competitors", "maxWords", "openGaps" }] }`. `site-kit plan` checks it like a brief, and refuses a page that has one. An entry with only `path`, `type` and `query` names the page's main query and leaves its limit as it was.
+- **`docs/seo/rank-records.json`** lets a page in the top 10 for its main query stay over its limit, for `content/tool-length` only. The workflow plugin's `rank-record.mjs` writes it from Search Console, never a person. It runs out 60 days after it was read, needs 30 impressions in 28 days, and the page may not grow past the words it had. The audit reads the file and never asks Google.
+- Translations are judged as before: a translated tool page by the 1,000 words, a translated home page by nothing. A limit or a record of the main page doesn't reach them.
+- `site-kit words --own <url>` counts a page of the site itself exactly as the audit does.
 
 ### Pages moved from a live site (3.4.0+)
 

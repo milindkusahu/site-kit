@@ -1,4 +1,5 @@
 import { readdirSync } from "node:fs";
+import { checkCeiling, checkCompetitorCounts } from "./text-limits.mjs";
 import { arr, isDate, isUrl, median, tokens, words } from "./util.mjs";
 
 export const CONTENT_TYPES = new Set(["home", "tool", "howto", "comparison", "explainer", "hub"]);
@@ -20,21 +21,13 @@ function checkBasics(ctx, rel, b, planned) {
 }
 
 function checkDepth(ctx, rel, b) {
-  const comps = arr(b.competitors);
-  if (comps.length < 3) ctx.fail("briefs", rel, `${comps.length} competitors, at least 3 needed.`);
-  for (const c of comps) if (!isUrl(c.url) || typeof c.wordCount !== "number") ctx.fail("briefs", rel, "Each competitor needs url and wordCount.");
-  for (const c of comps) if (c.wordCount <= 0) ctx.fail("briefs", rel, `${c.url} has no words (wordCount ${c.wordCount}). Read the page, or use the next result you can read.`);
-  const mid = median(comps.map((c) => c.wordCount));
-  if (LEAN_TYPES.has(b.type)) return checkCeiling(ctx, rel, b, mid);
+  const fail = (message) => ctx.fail("briefs", rel, message);
+  checkCompetitorCounts(fail, b);
+  if (LEAN_TYPES.has(b.type)) return checkCeiling(fail, b); // a ceiling, not a floor: the visitor came for the tool (3.0.0)
+  const mid = median(arr(b.competitors).map((c) => c.wordCount));
   const floor = Math.round(mid * 0.9);
   if (typeof b.minWords !== "number" || b.minWords < floor) ctx.fail("briefs", rel, `minWords ${b.minWords} is below 90% of the median competitor (${floor}).`);
   return undefined;
-}
-
-// A tool or home page gets a ceiling, not a floor: the visitor came for the tool (lean-content gate, 3.0.0).
-function checkCeiling(ctx, rel, b, mid) {
-  if (typeof b.maxWords !== "number" || b.maxWords <= 0) ctx.fail("briefs", rel, `maxWords: a ${b.type} page needs a word ceiling for the copy around the tool, at or under the median competitor (${mid}). minWords doesn't apply.`);
-  else if (b.maxWords > mid) ctx.fail("briefs", rel, `maxWords ${b.maxWords} is above the median competitor (${mid}). Count each competitor with site-kit words <url>, which renders the page and counts it the way the audit counts yours.`);
 }
 
 // A guide exists to help someone use one of our tools, and a judge approved it (lean-content gate, 3.0.0).

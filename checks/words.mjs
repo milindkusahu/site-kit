@@ -1,4 +1,5 @@
 import { chromium } from "@playwright/test";
+import { follow } from "./audit/fetch.mjs";
 import { copyWords } from "./audit/html.mjs";
 
 // Competitor word counts for briefs (maxWords sits at or under the median competitor). Each page is rendered in a
@@ -7,8 +8,23 @@ import { copyWords } from "./audit/html.mjs";
 
 const urls = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 if (urls.length === 0) {
-  process.stderr.write("Usage: site-kit words <url> [url ...]  render each page and print its words of copy, as content/tool-length counts them\n");
+  process.stderr.write("Usage: site-kit words [--own] <url> [url ...]  render each page and print its words of copy, as content/tool-length counts them\n");
   process.exit(1);
+}
+
+// --own: one of the site's own live pages, read as the audit reads it (its HTML, not a rendered page), so the count is the audit's.
+async function ownPage(url) {
+  const res = await follow(url);
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  return { url: res.url, wordCount: copyWords(res.body, new URL(res.url).origin), countedWith: "site-kit words --own" };
+}
+if (process.argv.includes("--own")) {
+  for (const url of urls) {
+    const row = await ownPage(url).catch((error) => ({ url, error: error.message.split("\n")[0] }));
+    if (row.error) process.exitCode = 1;
+    process.stdout.write(`${JSON.stringify(row)}\n`);
+  }
+  process.exit();
 }
 
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined });

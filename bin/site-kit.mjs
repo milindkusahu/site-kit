@@ -303,7 +303,7 @@ const COMMANDS = {
   batches: { run: batches, help: "[--only N]  for each later release, build the site as it will be that day, then audit it and run the unit tests (batches in site-kit.config.json)" },
   parity: { run: parity, help: "[base-url] [--live] | snapshot | cutover  on a site that replaces a live one: every old address, title, schema type and date against the build" },
   cwv: { run: () => asScript("checks/cwv.mjs").then(() => process.exitCode ?? 0), help: "<base-url> [/path ...]  Lighthouse median of 3, mobile and desktop budgets" },
-  words: { run: () => asScript("checks/words.mjs").then(() => process.exitCode ?? 0), help: "<url> [url ...]  render each competitor page and count its copy the way content/tool-length does (for a brief's wordCount)" },
+  words: { run: () => asScript("checks/words.mjs").then(() => process.exitCode ?? 0), help: "[--own] <url> [url ...]  render each competitor page and count its copy the way content/tool-length does (for a brief's wordCount); --own reads a page of the site itself as the audit does" },
   ui: { run: () => asScript("checks/ui.mjs").then(() => process.exitCode ?? 0), help: "<url> [actions]  screenshot a page at phone and desktop widths" },
   assets: { run: assets, help: "icons, favicon, OG card, public/sw.js and the headers file from site-kit.config.json" },
   og: { run: og, help: "one 1200 x 630 share card per page from the site's designed layout (og.layout in site-kit.config.json) into public/og/<slug>.png" },

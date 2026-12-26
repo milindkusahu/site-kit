@@ -29,9 +29,10 @@ export function wordCount(text) {
   return text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 }
 
-/** Words of copy in a page's main content, counted the way content/tool-length counts the site's own pages. */
-export function copyWords(html) {
-  return wordCount(toolCopy(parsePage(html).main));
+/** Words of copy in a page's main content, counted the way content/tool-length counts the site's own pages. With the page's own origin, a link to the site itself is not a file. */
+export function copyWords(html, origin) {
+  const isInternal = (href) => Boolean(origin) && new URL(href, origin).origin === origin;
+  return wordCount(toolCopy(parsePage(html).main, isInternal));
 }
 
 const FILE_HREF = /\.(apk|apkm|xapk|zip|7z|rar|exe|msi|dmg|pkg|deb|rpm|appimage|xml|json|csv|pdf|iso|img)$/i;

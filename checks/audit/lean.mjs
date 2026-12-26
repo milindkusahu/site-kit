@@ -6,7 +6,8 @@
 import { contentImages } from "../../assets/sitemap-images.mjs";
 import { isNoindex, langOf, sentences, toolCopy, wordCount } from "./html.mjs";
 import { CONTENT_TYPES, TRUST_TYPES } from "./page-types.mjs";
-import { byPath } from "./paths.mjs";
+import { byPath, pathKey } from "./paths.mjs";
+import { recordRefusal } from "./rank-records.mjs";
 
 /** Words of copy (outside the [data-tool] UI) a tool page may carry without a brief's maxWords. Competitor tool pages measured in 2026-12 had a median near 690 words and a 75th percentile of 1,045 to 1,267. */
 export const TOOL_MAX_WORDS = 1000;
@@ -66,11 +67,16 @@ function checkSharedText(ctx, pages) {
   }
 }
 
-function checkToolLength(ctx, page, brief) {
-  const limit = brief?.maxWords ?? (page.type === "tool" ? TOOL_MAX_WORDS : null);
+function checkToolLength(ctx, page, brief, { limits, records, today }) {
+  const path = ctx.mapper.pathOf(page.url);
+  const entry = limits?.find((l) => pathKey(String(l?.path ?? "")) === pathKey(path));
+  const limit = brief?.maxWords ?? entry?.maxWords ?? (page.type === "tool" ? TOOL_MAX_WORDS : null);
   if (typeof limit !== "number") return;
   const count = wordCount(toolCopy(page.main, ctx.mapper.isInternal));
-  if (count > limit) ctx.fail("content/tool-length", page.url, `${count} words of copy around the tool, the limit is ${limit}. The visitor came for the tool: cut what doesn't help them use it.`);
+  if (count <= limit) return;
+  const refusal = recordRefusal(records, { path, query: brief?.primaryQuery ?? entry?.query, count, today });
+  if (refusal === "") return;
+  ctx.fail("content/tool-length", page.url, `${count} words of copy around the tool, the limit is ${limit}. ${refusal ?? "The visitor came for the tool: cut what doesn't help them use it."}`);
 }
 
 function checkServesTool(ctx, page, brief) {
@@ -83,15 +89,15 @@ function checkServesTool(ctx, page, brief) {
   if (!hrefs.includes(target)) ctx.fail("content/serves-tool", page.url, `No link to ${brief.servesTool}, the tool this guide serves, before the second h2.`);
 }
 
-/** The lean-content gate over every crawled page. briefs maps a path to its brief. */
-export function checkLeanContent(ctx, pages, briefs) {
+/** The lean-content gate over every crawled page. briefs maps a path to its brief; text holds the limits of pages without one, the rank records, and today (UTC). */
+export function checkLeanContent(ctx, pages, briefs, text = {}) {
   const indexable = pages.filter((p) => !isNoindex(p));
   checkPageTypes(ctx, indexable);
   checkOwnImages(ctx, indexable);
   checkSharedText(ctx, indexable);
   for (const page of indexable.filter((p) => p.isContent)) {
     const brief = byPath(briefs, ctx.mapper.pathOf(page.url));
-    if (page.type === "tool" || page.type === "home") checkToolLength(ctx, page, brief);
+    if (page.type === "tool" || page.type === "home") checkToolLength(ctx, page, brief, text);
     if (GUIDE_TYPES.has(page.type) && brief?.servesTool) checkServesTool(ctx, page, brief);
   }
 }

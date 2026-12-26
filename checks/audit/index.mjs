@@ -14,12 +14,14 @@ import { byPath, pathKey } from "./paths.mjs";
 import { checkLinkGraph } from "./links.mjs";
 import { CONTENT_TYPES } from "./page-types.mjs";
 import { movedPages, runParity } from "../parity/index.mjs";
+import { RANK_RECORDS_FILE } from "./rank-records.mjs";
 import { checkSimilarity } from "./similarity.mjs";
 import { heldPaths } from "../plan/held.mjs";
 import { readReleasePlan } from "../plan/held-files.mjs";
 import { releaseTooEarly } from "../plan/macro.mjs";
 import { checkAdoptedPlan } from "../plan/release-plan.mjs";
-import { createContext, isAdopted } from "../plan/util.mjs";
+import { TEXT_LIMITS_FILE } from "../plan/text-limits.mjs";
+import { arr, createContext, isAdopted } from "../plan/util.mjs";
 import { checkHeldLeaks, checkHeldOrphans, heldSeeds, prepareHeldPages } from "./held.mjs";
 import { checkBrandHead, checkShareImages, checkSvgFavicon } from "./brand.mjs";
 import { checkSchemaProps } from "./schema-props.mjs";
@@ -48,6 +50,12 @@ function loadPlan(root, override) {
   const adopted = isAdopted(root);
   const release = override ?? (adopted || existsSync(path.join(root, "docs", "releases.json")) ? readReleasePlan(root) : null);
   return { silo, briefs, decisions, release, held: heldPaths(release), adopted };
+}
+
+// The word limits of pages without a brief, and the proof that a page may stay over its limit (3.9.0).
+function loadText(root) {
+  const read = (file) => (existsSync(path.join(root, file)) ? readJson(path.join(root, file)) : {});
+  return { limits: arr(read(TEXT_LIMITS_FILE).pages), records: arr(read(RANK_RECORDS_FILE).records), today: new Date().toISOString().slice(0, 10) };
 }
 
 function linksOf(page, mapper) {
@@ -247,7 +255,7 @@ export async function runAudit(base, options = {}) {
   await checkHreflang(ctx, pages);
   await checkImageRules(ctx, pages);
   checkSimilarity(ctx, pages);
-  checkLeanContent(ctx, pages, plan.briefs);
+  checkLeanContent(ctx, pages, plan.briefs, loadText(root));
   await checkSoft404(ctx);
   await checkRobots(ctx);
   await checkManifest(ctx);

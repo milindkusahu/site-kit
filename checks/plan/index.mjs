@@ -7,6 +7,7 @@ import { checkAdoptedPlan, checkHeldBuild, checkRegistryUse } from "./release-pl
 import { checkAiAnswers, checkCompetitors, checkInventory } from "./research.mjs";
 import { checkSilo } from "./silo.mjs";
 import { checkStrayResearch } from "./stray.mjs";
+import { checkTextLimits } from "./text-limits.mjs";
 import { createContext, tickedStages } from "./util.mjs";
 
 export const STAGES = ["research", "silo plan", "design references", "design directions", "design consolidated", "page briefs"];
@@ -31,7 +32,9 @@ export function runPlanChecks(root) {
   checkReferences(ctx, on("design references"));
   checkDesignDecisions(ctx, on("design directions"));
   checkConsolidated(ctx, on("design consolidated"));
-  checkMacroBriefs(ctx, silo, checkBriefs(ctx, on("page briefs"), silo));
+  const briefs = checkBriefs(ctx, on("page briefs"), silo);
+  checkMacroBriefs(ctx, silo, briefs);
+  checkTextLimits(ctx, briefs);
   for (const [i, stage] of STAGES.entries()) {
     const earlier = STAGES.slice(0, i).filter((s) => !on(s));
     if (on(stage) && earlier.length > 0) ctx.fail("order", "docs/PROGRESS.md", `"${stage}" is ticked before ${earlier.join(", ")}.`);
