@@ -36,6 +36,35 @@ async function audit() {
   return 0;
 }
 
+async function parity() {
+  const kit = await kitModule("checks/parity/index.mjs");
+  const usage = "Usage: site-kit parity [base-url] [--live]  compare the served build with the live site it replaces (default http://localhost:$VERIFY_PORT)\n       site-kit parity snapshot                read the old site and save docs/parity-snapshot.json\n       site-kit parity cutover                 may this commit replace the old site?";
+  const unknown = rest.find((a) => a !== "--live" && a !== "snapshot" && a !== "cutover" && !/^https?:\/\//.test(a));
+  if (unknown) throw new Error(`Unknown option ${unknown}. ${usage}`);
+  const from = kit.movedFrom(process.cwd());
+  if (!from) return process.stdout.write('Parity: this site replaces no live site (no "migration" in site-kit.config.json), so there is nothing to compare.\n') && 0;
+  if (rest.includes("cutover")) {
+    const problem = kit.cutoverProblem(process.cwd());
+    process.stdout.write(`${problem ?? `Parity: this commit may replace ${from}.`}\n`);
+    return problem ? 1 : 0;
+  }
+  if (rest.includes("snapshot")) {
+    const { readOldSite, SNAPSHOT_FILE, writeSnapshot } = await kitModule("checks/parity/snapshot.mjs");
+    process.stdout.write(`Old site: reading ${from}, logged out ...\n`);
+    const snapshot = await readOldSite(from);
+    writeSnapshot(process.cwd(), snapshot);
+    process.stdout.write(`Old site: ${Object.keys(snapshot.pages).length} page(s) and ${Object.keys(snapshot.others).length} other address(es) saved in ${SNAPSHOT_FILE}. Commit it: the check still runs from it when the old site is gone.\n`);
+    return 0;
+  }
+  const base = rest.find((a) => a.startsWith("http")) ?? `http://localhost:${process.env["VERIFY_PORT"] ?? 8787}`;
+  const { problems, summary, notes } = await kit.runParity(base, { live: rest.includes("--live") });
+  for (const note of notes) process.stdout.write(`${note}\n`);
+  process.stdout.write(`Parity: ${summary}.\n`);
+  if (problems.length === 0) return 0;
+  process.stdout.write(`\n${kit.formatParity(problems)}\n\nFix each one, or accept it in docs/parity-accepted.json with the decision that allows it.\n`);
+  return 1;
+}
+
 async function plan() {
   const { runPlanChecks } = await kitModule("checks/plan/index.mjs");
   const { problems, summary, ticked } = runPlanChecks(process.cwd());
@@ -272,6 +301,7 @@ const COMMANDS = {
   "deploy-check": { run: deployCheck, help: "https://<domain> [--dist <folder>] [--first-deploy]  in cf:deploy after the build: refuse a deploy that adds more than a batch or an unplanned or held page, drops a live address, or lacks a live Analytics or verification code" },
   "deploy-record": { run: deployRecord, help: "in cf:deploy after the deploy: write and push the git tag live, on the commit deploy-check passed, with the Cloudflare version that is live" },
   batches: { run: batches, help: "[--only N]  for each later release, build the site as it will be that day, then audit it and run the unit tests (batches in site-kit.config.json)" },
+  parity: { run: parity, help: "[base-url] [--live] | snapshot | cutover  on a site that replaces a live one: every old address, title, schema type and date against the build" },
   cwv: { run: () => asScript("checks/cwv.mjs").then(() => process.exitCode ?? 0), help: "<base-url> [/path ...]  Lighthouse median of 3, mobile and desktop budgets" },
   words: { run: () => asScript("checks/words.mjs").then(() => process.exitCode ?? 0), help: "<url> [url ...]  render each competitor page and count its copy the way content/tool-length does (for a brief's wordCount)" },
   ui: { run: () => asScript("checks/ui.mjs").then(() => process.exitCode ?? 0), help: "<url> [actions]  screenshot a page at phone and desktop widths" },

@@ -2,6 +2,7 @@ import { checkBriefs } from "./briefs.mjs";
 import { checkConsolidated, checkDesignDecisions, checkReferences } from "./design.mjs";
 import { heldFileProblem } from "./held-files.mjs";
 import { checkMacroBriefs, checkMacroSilo } from "./macro.mjs";
+import { checkMove } from "./move.mjs";
 import { checkAdoptedPlan, checkHeldBuild, checkRegistryUse } from "./release-plan.mjs";
 import { checkAiAnswers, checkCompetitors, checkInventory } from "./research.mjs";
 import { checkSilo } from "./silo.mjs";
@@ -23,6 +24,7 @@ export function runPlanChecks(root) {
   checkMacroSilo(ctx, silo);
   const release = checkAdoptedPlan(ctx);
   checkHeldBuild(ctx);
+  checkMove(ctx);
   checkRegistryUse(ctx);
   const stale = release ? heldFileProblem(root) : null;
   if (stale) ctx.fail("held", "src/lib/seo/held.json", stale);

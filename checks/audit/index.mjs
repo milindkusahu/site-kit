@@ -13,6 +13,7 @@ import { markPlanned, withoutMovedSkips } from "./moved.mjs";
 import { byPath, pathKey } from "./paths.mjs";
 import { checkLinkGraph } from "./links.mjs";
 import { CONTENT_TYPES } from "./page-types.mjs";
+import { movedPages, runParity } from "../parity/index.mjs";
 import { checkSimilarity } from "./similarity.mjs";
 import { heldPaths } from "../plan/held.mjs";
 import { readReleasePlan } from "../plan/held-files.mjs";
@@ -79,7 +80,7 @@ async function crawl(ctx, seeds) {
     if (!res.type.includes("html") || processed.has(res.url)) continue;
     processed.add(res.url);
     const { root, main } = parsePage(res.body);
-    const page = { url: res.url, html: res.body, root, main, lang: langOf({ root }) };
+    const page = { url: res.url, html: res.body, headers: res.headers, root, main, lang: langOf({ root }) };
     pages.push(page);
     for (const link of linksOf(page, ctx.mapper)) {
       if (link !== page.url) inbound.set(link, new Set([...(inbound.get(link) ?? []), page.url]));
@@ -207,6 +208,16 @@ async function heldChecks(ctx, pages, plan, options) {
   await checkHeldLeaks(ctx, pages, plan.held, { dist: options.dist ?? path.join(options.root, "dist"), release: plan.release });
 }
 
+// The parity check is part of the audit, so no site that replaces another can leave it out (3.8.0). The held build and the
+// builds on invented dates (site-kit batches) are the same pages again.
+async function checkParity(ctx, root, options, pages) {
+  if (options.held === "include" || options.releasePlan) return;
+  const crawled = new Map(pages.map((p) => [new URL(p.url).pathname, { status: 200, body: p.html, headers: p.headers }]));
+  const parity = await runParity(ctx.base, { root, crawled });
+  ctx.notes.push(...(parity ? [parity.summary] : []));
+  for (const p of parity?.problems ?? []) ctx.fail(`parity/${p.kind}`, p.page, p.message);
+}
+
 export async function runAudit(base, options = {}) {
   const problems = [];
   const ctx = { base, launch: options.launch === true, notes: [], maxFileBytes: options.maxFileBytes ?? 50_000_000, fail: (rule, url, message) => problems.push({ rule, url, message }) };
@@ -226,7 +237,7 @@ export async function runAudit(base, options = {}) {
   const seeds = include && ctx.adopted ? heldSeeds(ctx, plan.held) : [];
   const { pages, inbound } = await crawl(ctx, [new URL("/", base).href, ...ctx.sitemapSet, ...seeds]);
   await heldChecks(ctx, pages, plan, { ...options, root, include });
-  markPlanned(ctx, pages, plan.silo);
+  markPlanned(ctx, pages, plan.silo, movedPages(root));
   for (const page of pages) await checkPage(ctx, page, plan);
   checkDuplicates(ctx, pages.filter((p) => !isNoindex(p)), "title", "onpage/duplicate-title");
   checkNearDuplicateTitles(ctx, pages.filter((p) => !isNoindex(p)));
@@ -249,6 +260,7 @@ export async function runAudit(base, options = {}) {
     await checkIndexNowKey(ctx, root);
     await checkAgentReadiness(ctx, { markdown: !isPreviewHost(base) });
   }
+  await checkParity(ctx, root, options, pages);
   return { problems: withoutMovedSkips(problems, pages), pages: pages.length, notes: ctx.notes };
 }
 

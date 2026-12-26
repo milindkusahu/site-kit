@@ -7,6 +7,7 @@ import { locsOf } from "../audit/technical.mjs";
 import { readReleasePlan } from "../plan/held-files.mjs";
 import { addressKey, isAdopted, isDate } from "../plan/util.mjs";
 import { deployProblems, isLaunch, noSitemapProblems, redirectTest, trackingCodes } from "./compare.mjs";
+import { cutoverProblem } from "../parity/index.mjs";
 import { forgetChecked, headProblems, noteChecked, recordedLive } from "./git.mjs";
 
 const SITEMAPS = ["sitemap.xml", "sitemap-index.xml", "sitemap_index.xml"];
@@ -225,8 +226,10 @@ export async function runDeployCheck(origin, { root = process.cwd(), dist, first
   const asking = unasked === null ? [] : [`origin can't be asked whether a deploy of this site was recorded (git ls-remote: ${unasked}), so a first deploy can't be told from a later one, and deploy-record couldn't push the live tag. Try again when origin answers (\`git ls-remote origin\`).`];
   const before = [...asking, ...unreadProblems(live, base, firstDeploy, recorded), ...(firstDeploy ? firstDeployProblems(live, plan, base, recorded) : [])];
   const head = publisher ? [] : headProblems(root).map((p) => `${p} Commit and push, then deploy again: the deploy is recorded as this commit.`);
+  // Until the first recorded deploy the old site is what is live: the cutover waits for a parity pass against it.
+  const cutover = recorded ? null : cutoverProblem(root);
   const compared = compare({ live, dir: buildFolder(root, dist), plan, root, recorded });
-  const problems = [...before, ...head, ...compared.problems];
+  const problems = [...before, ...head, ...(cutover ? [cutover] : []), ...compared.problems];
   // deploy-record tags the commit that passed here, so a later run of it can't record whatever HEAD has become.
   if (!publisher && problems.length === 0) noteChecked(root);
   return { problems, summary: compared.summary };

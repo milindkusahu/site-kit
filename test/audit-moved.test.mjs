@@ -88,11 +88,11 @@ describe("moved pages", () => {
   });
 
   it("keep every other rule", () => {
-    for (const rule of ["content/serp-term", "content/external-link", "content/entity-schema", "content/internal-link", "tech/canonical"]) expect(rulesOf("/moved-guide/")).toContain(rule);
+    for (const rule of ["content/internal-link", "tech/canonical"]) expect(rulesOf("/moved-guide/")).toContain(rule);
   });
 
   it("leave a page without moved as it was", () => {
-    for (const rule of ["content/question", "content/howto-image", "content/images", "content/own-image", "content/original-data", "content/entity", "content/main-subject", "content/depth", "content/paragraph-length"]) {
+    for (const rule of ["content/question", "content/howto-image", "content/images", "content/own-image", "content/original-data", "content/entity", "content/main-subject", "content/depth", "content/paragraph-length", "content/serp-term", "content/external-link", "content/entity-schema"]) {
       expect(rulesOf("/new-guide/")).toContain(rule);
     }
   });
