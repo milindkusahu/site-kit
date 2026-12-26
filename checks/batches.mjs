@@ -146,6 +146,10 @@ function cwdOf(pid, platform) {
   return out?.split("\n").find((l) => l.startsWith("n"))?.slice(1) ?? null;
 }
 
+// How early ps may report a start. It cuts the time to the second, and on Linux it counts from a boot time that is cut to the second
+// too: under 2 s in all. With 1500 ms, a run's own server was left running on GitHub's Linux runners (ps said up to 1871 ms early).
+const PS_EARLY_MS = 2000;
+
 /** Whether a pid from a dead run's lock is that run's own: its folder lies in the copy, or its program does, and it started no earlier than the run. */
 function provedOwn(pid, copy, lock, platform) {
   if (platform === "win32") return { ok: false, why: "Windows: a process isn't stopped from an old lock" };
@@ -156,7 +160,7 @@ function provedOwn(pid, copy, lock, platform) {
   const inside = (value) => typeof value === "string" && (value === copy || value.startsWith(`${copy}${path.sep}`));
   if (!inside(cwd) && !inside(command?.trim())) return { ok: false, why: "its folder and command aren't in the dead run's copy" };
   const startedAt = startText ? new Date(startText.trim()).getTime() : Number.NaN;
-  if (!(startedAt >= Number(lock.startedAt) - 1500)) return { ok: false, why: "it started before the dead run, or its start can't be read" };
+  if (!(startedAt >= Number(lock.startedAt) - PS_EARLY_MS)) return { ok: false, why: "it started before the dead run, or its start can't be read" };
   return { ok: true };
 }
 

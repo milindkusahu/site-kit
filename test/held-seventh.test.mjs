@@ -79,6 +79,25 @@ describe("1: a dead run's lock stops only a process that is proved to be its own
     expect(out.lines.join("\n")).toContain(`pid ${older.pid}`);
   });
 
+  // On Linux, ps counts a start from a boot time that is cut to the second, and cuts the result to the second again: up to 2 s early.
+  // Measured on GitHub's runners (2026-12-26): up to 1871 ms before the real start, and a 1500 ms allowance left the run's own server running.
+  it("stops its own server when ps reports the start up to 2 s early, as ps on Linux does, and still leaves one that is older than that", async () => {
+    const reportedStart = (pid) => new Date(spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim()).getTime();
+    // A run that began this long after the start ps reports for its server.
+    const lockAfter = (dir, proc, ms) => lockFor(dir, { startedAt: reportedStart(proc.pid) + ms, servers: [proc.pid] });
+    const [first, second] = [copy(), copy()];
+    const own = sleepIn(path.join(first, "project"));
+    const older = sleepIn(path.join(second, "project"));
+    await new Promise((r) => setTimeout(r, 400));
+    const out = quiet();
+    cleanDeadRun(lockAfter(first, own, 1871), out);
+    expect(out.lines).toEqual([]);
+    expect(await gone(own.pid)).toBe(true);
+    cleanDeadRun(lockAfter(second, older, 2100), out);
+    expect(alive(older.pid)).toBe(true);
+    expect(out.lines.join("\n")).toContain(`pid ${older.pid}`);
+  });
+
   it("leaves everything alone when the lock names no valid copy (no mark, or a mark that doesn't match)", async () => {
     const dir = copy();
     const proc = sleepIn(path.join(dir, "project"));

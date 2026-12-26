@@ -1,0 +1,18 @@
+{
+  "slug": "batches-ps-early",
+  "test": "stops its own server when ps reports the start up to 2 s early, as ps on Linux does, and still leaves one that is older than that",
+  "command": "bunx vitest run test/held-seventh.test.mjs",
+  "expect": "left running pid",
+  "before": "33d34bcb6c041d3d2b38837d1c707e8d7ec6a7b5",
+  "head": "33d34bcb6c041d3d2b38837d1c707e8d7ec6a7b5",
+  "tests": {
+    "test/held-seventh.test.mjs": "5e46e9df0908a696"
+  },
+  "red": {
+    "code": 1,
+    "line": "+   \"site-kit batches: left running pid 8747 from a dead run (it started before the dead run, or its start can't be read). Stop it yourself if it is yours.\","
+  },
+  "green": 2,
+  "at": "2026-12-26T06:14:41.767Z",
+  "seal": "63fcc22f03ee0d3c"
+}
