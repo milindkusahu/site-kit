@@ -121,7 +121,7 @@ async function checkPage(ctx, page, plan) {
   page.isContent = CONTENT_TYPES.has(type) && !isNoindex(page);
   page.primaryQuery = brief?.primaryQuery ?? "";
   if (!isNoindex(page)) checkParagraphs(ctx, page, type, ctx.paragraphLimits);
-  if (page.root.querySelector("body")?.getAttribute("data-ads") !== "off") checkAds(ctx, page);
+  if (page.root.querySelector("body")?.getAttribute("data-ads") !== "off") checkAds(ctx, page, ctx.adAboveTool);
   if (ctx.launch) checkPlaceholders(ctx, page, page.html);
   if (ctx.sitemapSet.has(page.url)) await checkQueryCanonical(ctx, page, canonical);
   checkPlanned(ctx, page, plan, brief);
@@ -235,6 +235,7 @@ export async function runAudit(base, options = {}) {
   if (plan.adopted && !options.releasePlan) releasePlanProblems(ctx, root);
   const config = auditConfig(root);
   ctx.paragraphLimits = paragraphLimits(config);
+  ctx.adAboveTool = config.adAboveTool === true;
   ctx.lengthLimits = lengthLimits(config);
   const sitemap = await loadSitemap(ctx);
   const productionOrigin = sitemap[0] ? new URL(sitemap[0]).origin : null;

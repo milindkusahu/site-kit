@@ -195,13 +195,13 @@ export function checkPlaceholders(ctx, page, html) {
   }
 }
 
-export function checkAds(ctx, page) {
+export function checkAds(ctx, page, adAboveTool = false) {
   const tool = page.root.querySelector("[data-tool]");
   for (const slot of page.root.querySelectorAll("[data-ad-slot]")) {
     if (!/--ad-min-mobile/.test(slot.getAttribute("style") ?? "")) ctx.fail("ads/reserve", page.url, `Ad slot ${slot.getAttribute("data-ad-slot")} reserves no height.`);
     if (tool && tool.querySelector("[data-ad-slot]")) ctx.fail("ads/placement", page.url, "An ad slot is inside the tool.");
   }
-  if (tool) {
+  if (tool && !adAboveTool) {
     const html = page.root.toString();
     const toolAt = html.indexOf("data-tool");
     const firstAd = html.indexOf("data-ad-slot");

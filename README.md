@@ -69,6 +69,8 @@ Sitemap indexes (1.13.0+): when `/sitemap.xml` is a `<sitemapindex>`, `site-kit 
 
 Frames (1.38.0+): `frame-src` is `'none'` unless ads are on. A page that embeds a player names its origins: `"frames": ["https://www.youtube-nocookie.com"]` in `site-kit.config.json`, or `securityHeaders({ frames })`. Each entry must be an https origin; anything else (`*`, `http:`, a path) throws.
 
+Ad above the tool (3.10.0+): `site-kit audit` fails an ad that comes before the tool (`ads/placement`). `"adAboveTool": true` in `site-kit.config.json` allows it for one site. It earns more and pushes the tool down, so it is off by default and only Milind turns it on, site by site (2026-12-27: "not for every site only when i need it"). An ad inside the tool, and one that reserves no height, still fail.
+
 Script hashes (1.31.0+): a static site with no per-request nonce can make its CSP strict with `securityHeaders({ scriptHashes })`. `inlineScriptHashes(html)` from `@milindkusahu/site-kit/headers` returns the `sha256-...` of every inline executable script in a page (not `src=` scripts, JSON-LD, JSON or speculation rules). It loads `node:crypto` only when called (1.32.1+; 1.31.0 and 1.32.0 imported it at the top, which stops a Worker that imports `headers` from starting). Collect them from every built page after the build and write the headers file from them, so a changed inline script changes its hash on the next build. Browsers that read a hash ignore `'unsafe-inline'`, which stays only for very old ones. An inline event handler attribute (`onload="..."`) is not covered and is blocked.
 
 `headersFile` is for Astro on Cloudflare. Next.js projects leave it out and call `securityHeaders()` from `next.config.ts`.

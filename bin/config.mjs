@@ -24,6 +24,7 @@ export const DEFAULTS = {
   icon16: null,
   iconApp: null,
   ogCard: null,
+  adAboveTool: false,
 };
 
 export function loadConfig(root = process.cwd()) {
