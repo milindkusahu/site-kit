@@ -1,6 +1,6 @@
 // A site folder as a deploy sees it: a git repo with a pushed commit and a build in dist, and a "live site" on a local port.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { noteChecked } from "../checks/deploy/git.mjs";
@@ -32,8 +32,8 @@ export function build(paths, { head = "", origin = "https://example.com" } = {})
   return files;
 }
 
-/** A committed and pushed site: `files` are committed, `built` (dist, node_modules) is git-ignored. Returns { dir, remote }. */
-export function site(files = {}, built = {}, { checked = false } = {}) {
+/** The real thing: seven git commands, about a second on a busy machine. */
+function pushedSite(files) {
   const dir = tmp("deploy-site-");
   const remote = tmp("deploy-remote-");
   git(remote, "init", "--bare", "-b", "main");
@@ -43,6 +43,32 @@ export function site(files = {}, built = {}, { checked = false } = {}) {
   git(dir, "commit", "-m", "site");
   git(dir, "remote", "add", "origin", remote);
   git(dir, "push", "-u", "origin", "main");
+  return { dir, remote };
+}
+
+const originals = new Map();
+
+/** A copy of the pushed site with these files. The original is made once per test file and never handed out, so no test sees another's changes. */
+function copiedSite(files) {
+  const key = JSON.stringify(files);
+  if (!originals.has(key)) originals.set(key, pushedSite(files));
+  const original = originals.get(key);
+  const dir = tmp("deploy-site-");
+  const remote = tmp("deploy-remote-");
+  cpSync(original.dir, dir, { recursive: true });
+  cpSync(original.remote, remote, { recursive: true });
+  const config = path.join(dir, ".git", "config");
+  const text = readFileSync(config, "utf8");
+  // Git writes a Windows path with doubled backslashes.
+  const written = (p) => p.replaceAll("\\", "\\\\");
+  if (!text.includes(written(original.remote))) throw new Error("the copied site's origin isn't in its git config");
+  writeFileSync(config, text.replace(written(original.remote), () => written(remote)));
+  return { dir, remote };
+}
+
+/** A committed and pushed site: `files` are committed, `built` (dist, node_modules) is git-ignored. Returns { dir, remote }. */
+export function site(files = {}, built = {}, { checked = false } = {}) {
+  const { dir, remote } = copiedSite(files);
   write(dir, built);
   // As after `site-kit deploy-check` passed for this commit, a minute before the deploy.
   if (checked) noteChecked(dir, new Date(Date.now() - 60_000));

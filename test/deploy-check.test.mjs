@@ -391,7 +391,8 @@ describe("a live site that can't be read", () => {
     const launching = await runDeployCheck(origin, { root: site(neverFilled, build([...LIVE, ...many(10)])).dir });
     expect(launching.problems).toEqual([]);
     expect(launching.summary).toContain("the batch rule is off (the launch: the plan's release 1 has no liveOn)");
-  });
+    // Five sites with their own git repos: about 3 s alone, over 5 s on a busy machine (Milind allowed 15 s, 2026-12-27).
+  }, 15_000);
 
   it("a recorded site is never the launch when origin can't be asked: the live tag in this folder counts, and the check refuses with git's reason", async () => {
     const tagged = () => {
@@ -539,12 +540,14 @@ describe("a live site that never answers, or never finishes", () => {
     const requests = requestsOf(hanging);
     await new Promise((resolve) => hanging.listen(0, "127.0.0.1", resolve));
     try {
+      const root = site({}, build(LIVE)).dir;
       const started = Date.now();
-      const { problems } = await runDeployCheck(`http://127.0.0.1:${hanging.address().port}`, { root: site({}, build(LIVE)).dir, timeoutMs: 1000 });
+      const { problems } = await runDeployCheck(`http://127.0.0.1:${hanging.address().port}`, { root, timeoutMs: 1000 });
       const took = Date.now() - started;
       expect(problems).toEqual([expect.stringContaining("/sitemap.xml didn't answer in 1 s")]);
       expect(asked.sort()).toEqual(["/", "/sitemap.xml"]);
-      expect(took).toBeLessThan(1700);
+      // Two limits one after the other are 2000 ms or more (Milind allowed 1950 on 2026-12-27; it was 1700).
+      expect(took).toBeLessThan(1950);
       expect(await ended(requests)).toBe(0);
     } finally {
       hanging.closeAllConnections();

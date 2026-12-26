@@ -141,14 +141,21 @@ describe("a moved site against its snapshot", () => {
     expect((await m.run()).result.newPages).toEqual(["/finder/"]);
   });
 
-  it("takes one permanent redirect to a page, and no chain, 302 or trip to the home page", async () => {
-    const at = async (route) => kinds(await (await moved({ now: () => ({ "/es/guide/": route, "/hop/": { status: 301, location: "/guide/" } }) })).run()).filter((k) => k.startsWith("address"));
-    expect(await at({ status: 301, location: "/guide/" })).toEqual([]);
+  // One move per test: five in one took over 5 s on a busy machine.
+  const translationAnswers = async (route) => (await moved({ now: () => ({ "/es/guide/": route, "/hop/": { status: 301, location: "/guide/" } }) })).run();
+  it.each([
+    ["takes one permanent redirect to a page", { status: 301, location: "/guide/" }, []],
+    ["refuses a chain", { status: 301, location: "/hop/" }, ["address /es/guide/"]],
+    ["refuses a trip to the home page", { status: 301, location: "/" }, ["address /es/guide/"]],
+    ["refuses a 302", { status: 302, location: "/guide/" }, ["address /es/guide/"]],
+  ])("an old page that redirects: %s", async (_name, route, expected) => {
+    expect(kinds(await translationAnswers(route)).filter((k) => k.startsWith("address"))).toEqual(expected);
+  });
+
+  it("names the old pages that are a redirect now", async () => {
     const { result, summary } = await (await moved({ now: () => ({ "/es/guide/": { status: 301, location: "/guide/" } }) })).run();
     expect(result).toMatchObject({ equal: 2, redirected: ["/es/guide/"] });
     expect(summary).toContain("1 old page(s) are a redirect now: /es/guide/");
-    for (const location of ["/hop/", "/"]) expect(await at({ status: 301, location })).toEqual(["address /es/guide/"]);
-    expect(await at({ status: 302, location: "/guide/" })).toEqual(["address /es/guide/"]);
   });
 
   it("passes with the old site gone, and says the snapshot's date", async () => {
