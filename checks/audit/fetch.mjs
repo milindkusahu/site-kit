@@ -1,11 +1,13 @@
+const DROPPED = new Set(["ECONNRESET", "UND_ERR_SOCKET"]);
+
 const causeOf = (error) => error.cause?.code ?? error.message;
 
-// On a big site the audit works for a while between two requests, and the server closes the idle connection meanwhile. The next request then ends in ECONNRESET, so it gets one more try, on a new connection.
+// On a big site the audit works for a while between two requests, and the server closes the idle connection meanwhile. The next request then ends in ECONNRESET, or in UND_ERR_SOCKET ("other side closed"), so it gets one more try, on a new connection.
 async function request(url, triesLeft = 1, signal = undefined) {
   try {
     return await fetch(url, { redirect: "manual", headers: { "User-Agent": "workflow-site-audit" }, signal });
   } catch (error) {
-    if (triesLeft > 0 && causeOf(error) === "ECONNRESET") return request(url, triesLeft - 1, signal);
+    if (triesLeft > 0 && DROPPED.has(causeOf(error))) return request(url, triesLeft - 1, signal);
     throw new Error(`No answer from ${url}: ${causeOf(error)}`, { cause: error });
   }
 }

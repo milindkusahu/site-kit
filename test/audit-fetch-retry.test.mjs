@@ -7,13 +7,13 @@ let server;
 
 afterEach(() => new Promise((resolve) => server.close(resolve)));
 
-async function serve(drops) {
+async function serve(drops, drop = (socket) => socket.resetAndDestroy()) {
   const seen = { requests: 0 };
   server = createServer((socket) => {
     socket.on("error", () => {});
     socket.once("data", () => {
       seen.requests += 1;
-      if (seen.requests <= drops) socket.resetAndDestroy();
+      if (seen.requests <= drops) drop(socket);
       else socket.end(REPLY);
     });
   });
@@ -25,6 +25,18 @@ describe("audit requests on a connection the server has dropped", () => {
   it("asks a second time after one reset", async () => {
     const { seen, url } = await serve(1);
     expect(await fetchRaw(url)).toMatchObject({ status: 200, body: "hi" });
+    expect(seen.requests).toBe(2);
+  });
+
+  it("asks a second time after the server closed the connection without an answer", async () => {
+    const { seen, url } = await serve(1, (socket) => socket.end());
+    expect(await fetchRaw(url)).toMatchObject({ status: 200, body: "hi" });
+    expect(seen.requests).toBe(2);
+  });
+
+  it("gives up after the second closed connection", async () => {
+    const { seen, url } = await serve(5, (socket) => socket.end());
+    await expect(fetchRaw(url)).rejects.toThrow(`${url}: UND_ERR_SOCKET`);
     expect(seen.requests).toBe(2);
   });
 
