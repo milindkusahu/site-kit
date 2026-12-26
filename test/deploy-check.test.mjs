@@ -1,7 +1,8 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { readChecked } from "../checks/deploy/git.mjs";
 import { runDeployCheck } from "../checks/deploy/check.mjs";
@@ -471,16 +472,61 @@ describe("a live site that can't be read", () => {
 });
 
 describe("a live site that never answers, or never finishes", () => {
-  const connections = (server) => new Promise((resolve) => server.getConnections((_, n) => resolve(n)));
-  const ended = async (server) => { for (let i = 0; i < 50 && (await connections(server)) > 0; i += 1) await new Promise((r) => setTimeout(r, 20)); return connections(server); };
+  // The connections a request came on. After a request that was ended, Node 22's fetch opens a new connection that no request ever
+  // comes on and keeps it for 3 to 4 s (verify/evidence/2026-12-26-ci-red-node22.md), so every open connection isn't the measure.
+  const requestsOf = (server) => {
+    const carried = new Set();
+    const open = new Set();
+    server.on("request", (req) => {
+      carried.add(req.socket);
+      open.add(req.socket);
+      req.socket.once("close", () => open.delete(req.socket));
+    });
+    return { carried, open };
+  };
+  const ended = async ({ open }) => { for (let i = 0; i < 50 && open.size > 0; i += 1) await new Promise((r) => setTimeout(r, 20)); return open.size; };
+  const stalled = (req, res) => {
+    res.writeHead(200, { "content-type": "application/xml" });
+    res.write('<?xml version="1.0"?><urlset><url><loc>http://x/</loc></url>');
+  };
+  // The check in a process of its own, as the command runs it: nothing calls process.exit, so the process ends only when nothing is left open.
+  const CHECK_AND_SAY = `const { runDeployCheck } = await import(process.env.CHECK_FILE); const { problems } = await runDeployCheck(process.env.CHECK_ORIGIN, { root: process.env.CHECK_ROOT, timeoutMs: 300 }); process.stdout.write(problems.join(" | "));`;
+  const checkInItsOwnProcess = (origin, root) => new Promise((resolve) => {
+    const env = { ...process.env, CHECK_FILE: pathToFileURL(path.resolve("checks/deploy/check.mjs")).href, CHECK_ORIGIN: origin, CHECK_ROOT: root };
+    const child = spawn(process.execPath, ["--input-type=module", "-e", CHECK_AND_SAY], { env, stdio: ["ignore", "pipe", "inherit"] });
+    let said = "";
+    let saidAt = null;
+    child.stdout.on("data", (chunk) => { said += chunk; saidAt ??= Date.now(); });
+    const giveUp = setTimeout(() => child.kill("SIGKILL"), 8000);
+    child.on("exit", (code) => { clearTimeout(giveUp); resolve({ code, said, endedAfter: saidAt === null ? null : Date.now() - saidAt }); });
+  });
+
+  for (const [kind, answer] of [["never answers", () => {}], ["starts a sitemap and never finishes it", stalled]]) {
+    it(`the process that ran the check ends by itself right after the refusal, when the site ${kind}`, async () => {
+      const silent = createServer(answer);
+      await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+      try {
+        const result = await checkInItsOwnProcess(`http://127.0.0.1:${silent.address().port}`, site({}, build(LIVE)).dir);
+        expect(result.said).toContain("didn't answer in 0.3 s");
+        expect(result.code).toBe(0);
+        // Well under the 3 s an idle connection is kept: a connection that held the process open would show here.
+        expect(result.endedAfter).toBeLessThan(2000);
+      } finally {
+        silent.closeAllConnections();
+        silent.close();
+      }
+    }, 20_000);
+  }
 
   it("is refused when the time limit of a request is over, and the request is ended, so the command can end", async () => {
     const hanging = createServer(() => {});
+    const requests = requestsOf(hanging);
     await new Promise((resolve) => hanging.listen(0, "127.0.0.1", resolve));
     try {
       const { problems } = await runDeployCheck(`http://127.0.0.1:${hanging.address().port}`, { root: site({}, build(LIVE)).dir, timeoutMs: 300 });
       expect(problems).toEqual([expect.stringContaining("/sitemap.xml didn't answer in 0.3 s")]);
-      expect(await ended(hanging)).toBe(0);
+      expect(requests.carried.size).toBe(2);
+      expect(await ended(requests)).toBe(0);
     } finally {
       hanging.closeAllConnections();
       hanging.close();
@@ -490,6 +536,7 @@ describe("a live site that never answers, or never finishes", () => {
   it("asks the home page and the sitemap at the same time: a site that hangs everywhere costs one time limit, not two", async () => {
     const asked = [];
     const hanging = createServer((req) => asked.push(req.url));
+    const requests = requestsOf(hanging);
     await new Promise((resolve) => hanging.listen(0, "127.0.0.1", resolve));
     try {
       const started = Date.now();
@@ -498,7 +545,7 @@ describe("a live site that never answers, or never finishes", () => {
       expect(problems).toEqual([expect.stringContaining("/sitemap.xml didn't answer in 1 s")]);
       expect(asked.sort()).toEqual(["/", "/sitemap.xml"]);
       expect(took).toBeLessThan(1700);
-      expect(await ended(hanging)).toBe(0);
+      expect(await ended(requests)).toBe(0);
     } finally {
       hanging.closeAllConnections();
       hanging.close();
@@ -506,15 +553,14 @@ describe("a live site that never answers, or never finishes", () => {
   });
 
   it("is refused when a sitemap starts and never finishes", async () => {
-    const stalling = createServer((req, res) => {
-      res.writeHead(200, { "content-type": "application/xml" });
-      res.write('<?xml version="1.0"?><urlset><url><loc>http://x/</loc></url>');
-    });
+    const stalling = createServer(stalled);
+    const requests = requestsOf(stalling);
     await new Promise((resolve) => stalling.listen(0, "127.0.0.1", resolve));
     try {
       const { problems } = await runDeployCheck(`http://127.0.0.1:${stalling.address().port}`, { root: site({}, build(LIVE)).dir, timeoutMs: 300 });
       expect(problems).toEqual([expect.stringContaining("didn't answer in 0.3 s")]);
-      expect(await ended(stalling)).toBe(0);
+      expect(requests.carried.size).toBe(2);
+      expect(await ended(requests)).toBe(0);
     } finally {
       stalling.closeAllConnections();
       stalling.close();
