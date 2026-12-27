@@ -20,8 +20,10 @@ function wrangler(root) {
   const win = process.platform === "win32";
   const local = path.join(root, "node_modules", ".bin", win ? "wrangler.cmd" : "wrangler");
   const [command, args] = existsSync(local) ? [local, []] : ["bunx", ["wrangler"]];
-  // shell: true on Windows joins the args unquoted, and the path can contain spaces.
-  return spawnSync(win ? `"${command}"` : command, [...args, "deployments", "status", "--json"], { cwd: root, encoding: "utf8", timeout: 120_000, windowsHide: true, shell: win });
+  const asked = [...args, "deployments", "status", "--json"];
+  const options = { cwd: root, encoding: "utf8", timeout: 120_000, windowsHide: true, shell: win };
+  // On Windows the shell gets one line: Node warns about args beside shell: true (DEP0190), and the path can contain spaces.
+  return win ? spawnSync([`"${command}"`, ...asked].join(" "), options) : spawnSync(command, asked, options);
 }
 
 /** What Cloudflare serves: { version, createdOn }. Throws when it can't be asked, and on a gradual deployment (two versions live). */
