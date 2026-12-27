@@ -49,7 +49,7 @@ const sleepIn = (cwd) => {
 };
 afterEach(() => {
   for (const c of started.splice(0)) {
-    try { process.kill(-c.pid, "SIGKILL"); } catch { /* gone */ }
+    try { process.kill(-c.pid, "SIGKILL"); } catch { c.kill("SIGKILL"); /* gone, or Windows, which has no process groups */ }
   }
   for (const d of madeDirs.splice(0)) spawnSync("rm", ["-rf", d]);
 });
@@ -166,7 +166,8 @@ describe("2: only a copy this command made is deleted", () => {
   it("deletes nothing through a link, and keeps the folder the link points to", () => {
     const target = copy();
     const link = path.join(os.tmpdir(), `site-kit-batches-link-${process.pid}`);
-    symlinkSync(target, link);
+    // A junction, because Windows lets only an administrator make a symbolic link. Other systems ignore the word.
+    symlinkSync(target, link, "junction");
     madeDirs.push(link);
     cleanDeadRun(lockFor(link), quiet());
     expect(existsSync(path.join(target, MARK_FILE))).toBe(true);
@@ -287,7 +288,7 @@ describe("5: .env values are read as the build reads them", () => {
   it("reads them through the site's own Vite loadEnv when it has one, with the same result", () => {
     const dir = project({ ".env": ENV, "package.json": { dependencies: { vite: "*" } } });
     mkdirSync(path.join(dir, "node_modules"));
-    symlinkSync(realpathSync("node_modules/vite"), path.join(dir, "node_modules", "vite"));
+    symlinkSync(realpathSync("node_modules/vite"), path.join(dir, "node_modules", "vite"), "junction");
     expect(pick(envValues(dir))).toEqual(WANT);
   });
 

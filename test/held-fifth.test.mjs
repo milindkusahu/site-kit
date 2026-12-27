@@ -104,7 +104,8 @@ describe("an audit that crawled nothing", () => {
     const root = project(adopted(PLAN));
     const dist = path.join(root, "dist");
     mkdirSync(dist, { recursive: true });
-    symlinkSync(path.join(dist, "missing.txt"), path.join(dist, "broken.txt"));
+    // A junction, because Windows lets only an administrator make a symbolic link. Other systems ignore the word.
+    symlinkSync(path.join(dist, "missing.txt"), path.join(dist, "broken.txt"), "junction");
     const { problems } = await runAudit(base, { root, dist });
     expect(existsSync(dist)).toBe(true);
     expect(problems.some((p) => p.rule === "plan/held-file-unread" && p.url === "broken.txt") || problems.some((p) => p.rule === "plan/held-page-leak")).toBe(true);

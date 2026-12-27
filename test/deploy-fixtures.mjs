@@ -75,12 +75,13 @@ export function site(files = {}, built = {}, { checked = false } = {}) {
   return { dir, remote };
 }
 
-/** node_modules/.bin/wrangler that prints `output` (an object is printed as JSON) and exits with `status`. */
+/** node_modules/.bin/wrangler (and wrangler.cmd, which Windows runs) that prints `output` (an object is printed as JSON) and exits with `status`. */
 export function fakeWrangler(dir, output, status = 0) {
   const file = path.join(dir, "node_modules", ".bin", "wrangler");
   const text = typeof output === "string" ? output : JSON.stringify(output);
   write(dir, { "node_modules/.bin/wrangler": `#!/usr/bin/env node\nif (process.argv.slice(2).join(" ") !== "deployments status --json") { console.error("unexpected: " + process.argv.slice(2).join(" ")); process.exit(9); }\nprocess.stdout.write(${JSON.stringify(text)});\nprocess.exit(${status});\n` });
   chmodSync(file, 0o755);
+  if (process.platform === "win32") writeFileSync(`${file}.cmd`, `@"${process.execPath}" "%~dp0wrangler" %*\r\n`);
 }
 
 const servers = [];
