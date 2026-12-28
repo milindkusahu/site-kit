@@ -19,10 +19,10 @@ function worker(respond, { languages = "", open = [] } = {}) {
   const self = { location: { origin: ORIGIN, href: `${ORIGIN}/sw.js${languages && `?languages=${languages}`}` }, addEventListener: (type, fn) => void (listeners[type] = fn), skipWaiting() {}, clients: { claim() {}, matchAll: async () => open.map((path) => ({ url: `${ORIGIN}${path}` })) } };
   vm.runInNewContext(source, { self, caches, fetch: async (req) => respond(req), URL, Response, Promise });
   installed = () => { let done; listeners.install({ waitUntil: (p) => void (done = p) }); return done; };
-  return async (path, mode = "no-cors") => {
+  return async (path, mode = "no-cors", referrer = "") => {
     let pending;
     const background = [];
-    const request = { url: `${ORIGIN}${path}`, method: "GET", mode };
+    const request = { url: `${ORIGIN}${path}`, method: "GET", mode, referrer };
     listeners.fetch({ request, respondWith: (p) => void (pending = p), waitUntil: (p) => void background.push(p) });
     const res = await pending;
     await Promise.all(background);
@@ -146,6 +146,28 @@ describe("service worker", () => {
         await get(path, "navigate");
         expect(lastBody, path).toBe("/offline/");
       }
+    });
+
+    it("answers in the language the visitor came from when the new one was never opened", async () => {
+      const state = { up: true };
+      const get = worker(site(state), { languages: "de,ar", open: ["/de/"] });
+      await installed();
+      state.up = false;
+      for (const [from, shown] of [["/de/tool/?a=b", "/de/offline/"], ["/tool/", "/offline/"], ["", "/offline/"]]) {
+        await get("/ar/", "navigate", from && `${ORIGIN}${from}`);
+        expect(lastBody, from).toBe(shown);
+      }
+      await get("/ar/", "navigate", "https://other.example/de/");
+      expect(lastBody).toBe("/offline/");
+    });
+
+    it("shows the main language's page when that is what the visitor picked", async () => {
+      const state = { up: true };
+      const get = worker(site(state), { languages: "de,ar", open: ["/de/"] });
+      await installed();
+      state.up = false;
+      await get("/tool/", "navigate", `${ORIGIN}/de/tool/`);
+      expect(lastBody).toBe("/offline/");
     });
 
     it("asks for no language page on a site that lists none", async () => {

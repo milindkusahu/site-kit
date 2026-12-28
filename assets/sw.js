@@ -11,6 +11,11 @@ function offlinePage(path) {
   return LANGUAGES.includes(lang) ? `/${lang}${OFFLINE}` : OFFLINE;
 }
 
+// A visitor on /de/ who picks a language never opened before has no offline page in it: the page they came from says which one they read.
+function pathCameFrom({ referrer }) {
+  return referrer?.startsWith(`${self.location.origin}/`) ? new URL(referrer).pathname : "/";
+}
+
 // Only the languages a visitor opens are kept. A page that can't be fetched now is asked for again on the next one.
 function keepOfflinePage(path) {
   const page = offlinePage(path);
@@ -54,6 +59,14 @@ function pageKey(request) {
   return `${url.origin}${url.pathname}`;
 }
 
+function answerOffline(request) {
+  const { pathname } = new URL(request.url);
+  return caches
+    .match(offlinePage(pathname))
+    .then((hit) => hit ?? caches.match(offlinePage(pathCameFrom(request))))
+    .then((hit) => hit ?? caches.match(OFFLINE));
+}
+
 function networkFirst(request) {
   const key = pageKey(request);
   return fetch(request)
@@ -67,10 +80,7 @@ function networkFirst(request) {
       return response;
     })
     .catch(() =>
-      caches
-        .match(key)
-        .then((hit) => hit ?? caches.match(offlinePage(new URL(key).pathname)))
-        .then((hit) => hit ?? caches.match(OFFLINE)),
+      caches.match(key).then((hit) => hit ?? answerOffline(request)),
     );
 }
 
