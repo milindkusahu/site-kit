@@ -1,10 +1,40 @@
-const VERSION = "v2";
+const VERSION = "v3";
 const PAGES = `pages-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 const OFFLINE = "/offline/";
 
+// A site with an offline page per language (/de/offline/) registers /sw.js?languages=de,ar. Without it there is one page.
+const LANGUAGES = (new URL(self.location.href).searchParams.get("languages") ?? "").split(",").filter(Boolean);
+
+function offlinePage(path) {
+  const lang = path.split("/")[1];
+  return LANGUAGES.includes(lang) ? `/${lang}${OFFLINE}` : OFFLINE;
+}
+
+// Only the languages a visitor opens are kept. A page that can't be fetched now is asked for again on the next one.
+function keepOfflinePage(path) {
+  const page = offlinePage(path);
+  return caches
+    .match(page)
+    .then((hit) => hit ?? caches.open(PAGES).then((cache) => cache.add(page)))
+    .catch(() => undefined);
+}
+
+function keepOpenPagesLanguages() {
+  if (LANGUAGES.length === 0) return undefined;
+  return self.clients
+    .matchAll({ type: "window", includeUncontrolled: true })
+    .then((open) => Promise.all(open.map(({ url }) => keepOfflinePage(new URL(url).pathname))));
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(PAGES).then((cache) => cache.add(OFFLINE)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches
+      .open(PAGES)
+      .then((cache) => cache.add(OFFLINE))
+      .then(keepOpenPagesLanguages)
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -36,7 +66,12 @@ function networkFirst(request) {
       if (response.status >= 500) return caches.match(key).then((hit) => hit ?? response);
       return response;
     })
-    .catch(() => caches.match(key).then((hit) => hit ?? caches.match(OFFLINE)));
+    .catch(() =>
+      caches
+        .match(key)
+        .then((hit) => hit ?? caches.match(offlinePage(new URL(key).pathname)))
+        .then((hit) => hit ?? caches.match(OFFLINE)),
+    );
 }
 
 // Answer from the cache, then refresh it in the background, so a file rebuilt at the same URL
@@ -62,6 +97,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (request.mode === "navigate") {
     event.respondWith(networkFirst(request));
+    if (LANGUAGES.length > 0) event.waitUntil(keepOfflinePage(url.pathname));
     return;
   }
   if (/\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico)$/.test(url.pathname)) event.respondWith(staleWhileRevalidate(event));

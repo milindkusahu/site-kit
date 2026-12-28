@@ -7,16 +7,18 @@ const ORIGIN = "https://site.example";
 
 let lastBody = "";
 let storedKeys = new Map();
+let installed = () => undefined;
 
-function worker(respond) {
+function worker(respond, { languages = "", open = [] } = {}) {
   const store = new Map();
   const key = (req) => { const url = new URL(typeof req === "string" ? req : req.url, ORIGIN); return url.pathname + url.search; };
   storedKeys = store;
-  const cache = { put: async (req, res) => void store.set(key(req), res), add: async () => undefined };
+  const cache = { put: async (req, res) => void store.set(key(req), res), add: async (path) => { const res = await respond({ url: `${ORIGIN}${path}` }); if (!res.ok) throw new TypeError("not ok"); store.set(key(path), res); } };
   const caches = { open: async () => cache, match: async (req) => store.get(key(req))?.clone(), keys: async () => [], delete: async () => true };
   const listeners = {};
-  const self = { location: { origin: ORIGIN }, addEventListener: (type, fn) => void (listeners[type] = fn), skipWaiting() {}, clients: { claim() {} } };
+  const self = { location: { origin: ORIGIN, href: `${ORIGIN}/sw.js${languages && `?languages=${languages}`}` }, addEventListener: (type, fn) => void (listeners[type] = fn), skipWaiting() {}, clients: { claim() {}, matchAll: async () => open.map((path) => ({ url: `${ORIGIN}${path}` })) } };
   vm.runInNewContext(source, { self, caches, fetch: async (req) => respond(req), URL, Response, Promise });
+  installed = () => { let done; listeners.install({ waitUntil: (p) => void (done = p) }); return done; };
   return async (path, mode = "no-cors") => {
     let pending;
     const background = [];
@@ -104,5 +106,54 @@ describe("service worker", () => {
     up = false;
     expect(await get("/?text=never+seen", "navigate")).toBe(200);
     expect(lastBody).toBe("tool");
+  });
+
+  describe("offline page per language", () => {
+    const site = (state) => (req) => {
+      const { pathname } = new URL(req.url);
+      state.asked?.push(pathname);
+      if (!state.up) return Promise.reject(new TypeError("offline"));
+      return new Response(pathname, { status: pathname.startsWith("/fr/offline") ? 404 : 200 });
+    };
+
+    it("keeps the language of the page that was open at install, and shows it without a line", async () => {
+      const state = { up: true };
+      const get = worker(site(state), { languages: "de,ar,zh-CN", open: ["/zh-CN/tool/"] });
+      await installed();
+      expect([...storedKeys.keys()].sort()).toEqual(["/offline/", "/zh-CN/offline/"]);
+      state.up = false;
+      await get("/zh-CN/never-opened/", "navigate");
+      expect(lastBody).toBe("/zh-CN/offline/");
+    });
+
+    it("keeps a second language when a page in it opens later", async () => {
+      const state = { up: true };
+      const get = worker(site(state), { languages: "de,ar", open: ["/de/"] });
+      await installed();
+      await get("/ar/", "navigate");
+      state.up = false;
+      await get("/ar/never-opened/", "navigate");
+      expect(lastBody).toBe("/ar/offline/");
+    });
+
+    it("shows /offline/ for the main language, an unknown one and a language whose page is missing", async () => {
+      const state = { up: true };
+      const get = worker(site(state), { languages: "de,fr", open: ["/fr/"] });
+      await installed();
+      await get("/fr/", "navigate");
+      state.up = false;
+      for (const path of ["/tool/", "/es/tool/", "/fr/tool/", "/"]) {
+        await get(path, "navigate");
+        expect(lastBody, path).toBe("/offline/");
+      }
+    });
+
+    it("asks for no language page on a site that lists none", async () => {
+      const state = { up: true, asked: [] };
+      const get = worker(site(state), { open: ["/de/"] });
+      await installed();
+      await get("/de/", "navigate");
+      expect(state.asked).toEqual(["/offline/", "/de/"]);
+    });
   });
 });
