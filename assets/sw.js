@@ -2,6 +2,7 @@ const VERSION = "v3";
 const PAGES = `pages-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 const OFFLINE = "/offline/";
+const IMPORTED = /\b(?:from|import)\s*["']([./][\w./-]*\.js)["']/g;
 const LOCAL_FILE = /["\s](\/[\w./-]+\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico))(?=["\s])/g;
 
 // A site with an offline page per language (/de/offline/) registers /sw.js?languages=de,ar. Without it there is one page.
@@ -102,6 +103,18 @@ function staleWhileRevalidate(event) {
   return caches.match(request).then((hit) => hit ?? refresh);
 }
 
+// A script's own imports are in no HTML, so they are read from the script. A module it loads only when asked
+// (import("./heavy.js")) isn't fetched ahead.
+async function saveFile(assets, file, seen) {
+  if (seen.has(file)) return;
+  seen.add(file);
+  await assets.add(file);
+  if (!file.endsWith(".js")) return;
+  const script = await (await assets.match(file)).text();
+  const imports = Array.from(script.matchAll(IMPORTED), (match) => new URL(match[1], `${self.location.origin}${file}`).pathname);
+  await Promise.allSettled(imports.map((next) => saveFile(assets, next, seen)));
+}
+
 // The first page of a first visit loads before this worker controls it, so that page asks to be saved.
 // Its files are stored first, so a saved page always opens with its styles.
 async function savePage(address) {
@@ -110,7 +123,8 @@ async function savePage(address) {
   const html = await response.clone().text();
   const files = new Set(Array.from(html.matchAll(LOCAL_FILE), (match) => match[1]));
   const assets = await caches.open(ASSETS);
-  await Promise.allSettled(Array.from(files, (file) => assets.add(file)));
+  const seen = new Set();
+  await Promise.allSettled(Array.from(files, (file) => saveFile(assets, file, seen)));
   const pages = await caches.open(PAGES);
   await pages.put(pageKey({ url: address }), response);
 }

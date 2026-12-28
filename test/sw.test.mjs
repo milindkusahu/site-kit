@@ -32,10 +32,10 @@ function worker(respond, { languages = "", open = [] } = {}) {
   };
 }
 
-async function sendMessage(data, url, respond) {
+async function sendMessage(data, url, respond, scripts = {}) {
   const added = [];
   const saved = new Map();
-  const cache = { put: async (key, res) => void saved.set(key, res), add: async (file) => void added.push(file) };
+  const cache = { put: async (key, res) => void saved.set(key, res), add: async (file) => void added.push(file), match: async (file) => new Response(scripts[file] ?? "") };
   const listeners = {};
   const self = { location: { origin: ORIGIN, href: `${ORIGIN}/sw.js` }, addEventListener: (type, fn) => void (listeners[type] = fn) };
   vm.runInNewContext(source, { self, caches: { open: async () => cache }, fetch: async (address) => respond(address), URL, Promise });
@@ -52,6 +52,18 @@ describe("the first page of a first visit", () => {
     const { added, saved } = await sendMessage("save-page", `${ORIGIN}/tool/?text=secret`, () => new Response(html));
     expect(saved).toEqual([`${ORIGIN}/tool/`]);
     expect(added).toEqual(["/_astro/a.css", "/i/b.webp", "/i/b-640.webp"]);
+  });
+
+  it("is saved with the scripts its scripts import, each once, and without the ones they only load when asked", async () => {
+    const page = '<script type="module" src="/_astro/app.1-a.js"></script><script type="module" src="/_astro/menu.js"></script>';
+    const scripts = {
+      "/_astro/app.1-a.js": 'import{a as b}from"./units.B_x4-.js";import"./side.js";import x from \'/_astro/deep/x.js\';const heavy=()=>import("./heavy.js");',
+      "/_astro/menu.js": 'import{c}from"./units.B_x4-.js";',
+      "/_astro/units.B_x4-.js": 'import{d}from"./app.1-a.js";export{d}from"./last.js";',
+      "/_astro/deep/x.js": 'import"../up.js";',
+    };
+    const { added } = await sendMessage("save-page", `${ORIGIN}/tool/`, () => new Response(page), scripts);
+    expect(added.toSorted()).toEqual(["app.1-a.js", "deep/x.js", "last.js", "menu.js", "side.js", "units.B_x4-.js", "up.js"].map((file) => `/_astro/${file}`));
   });
 
   it("isn't saved when it is an error page, the network fails or the message is another one", async () => {
