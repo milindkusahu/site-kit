@@ -26,6 +26,8 @@ export type SiteConfig = {
   readonly agentNotes?: readonly string[];
   /** false for a site whose live URLs have no trailing slash ("/about"). Default true ("/about/"). */
   readonly trailingSlash?: boolean;
+  /** The site's UTC offset ("+05:30"). With it the schema's dates carry a time and that offset, which Google's Rich Results Test asks for. Without it they stay YYYY-MM-DD. */
+  readonly utcOffset?: `${"+" | "-"}${number}:${number}`;
 };
 
 export type PageType =

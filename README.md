@@ -41,6 +41,8 @@ Each project has a `site-kit.config.json` at its root:
 
 Chrome headings (1.26.2+): `site-kit audit` rule `onpage/chrome-heading` checks the site's own header and footer and every `nav`. A `<header>` or `<footer>` inside `main`, `article`, `section` or `aside` belongs to that content (a page intro holding the `h1`, an article byline) and may hold a heading. Before 1.26.2 it failed every page whose intro was a `<header>`.
 
+Dates in the schema (3.14.0+): `utcOffset: "+05:30"` in the `SiteConfig` gives `datePublished` and `dateModified` a time and that offset (`2026-11-26T00:00:00+05:30`), so Google's Rich Results Test stops warning about a missing time zone. Without it they stay `YYYY-MM-DD`. A moved site whose old pages gave bare dates leaves it out: `site-kit parity` compares them as written.
+
 JSON-LD merge (1.36.0+): `seo.graph(path, { merge })` shallow-merges a site's own properties into the graph's `organization`, `website`, `author`, `page` and `article` nodes, overriding a kit value in place (`page: { "@type": "ProfilePage" }`). Use it for what the kit's nodes leave out (`citation`, `lastReviewed`, a BlogPosting's `datePublished`) instead of a second node with the same `@id`. Without `merge` the graph is byte-identical to before.
 
 Dependency graph (1.26.1+): `site-kit deps` cruises every folder in `sourceDirs` that exists, not only `src`, so a project that keeps `components/` or `lib/` at the root (adopted sites) resolves its `@/...` imports and has those folders checked too. On an Astro site (1.38.1+) every other top-level folder, such as an app's `mobile/`, is linked into the shadow copy, so an import into a folder that isn't cruised still resolves, and reported paths are relative to the project.

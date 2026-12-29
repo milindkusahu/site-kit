@@ -79,6 +79,10 @@ export type WebPageOptions = {
   readonly primaryImage?: boolean;
 };
 
+function schemaDate(site: SiteConfig, day: string): string {
+  return site.utcOffset === undefined ? day : `${day}T00:00:00${site.utcOffset}`;
+}
+
 export function webPageNode(site: SiteConfig, page: SitePage, meta: RouteMeta, options: WebPageOptions = {}): JsonLdNode {
   return {
     "@type": PAGE_TYPE[page.type] ?? "WebPage",
@@ -88,7 +92,7 @@ export function webPageNode(site: SiteConfig, page: SitePage, meta: RouteMeta, o
     description: meta.description,
     inLanguage: meta.locale,
     isPartOf: { "@id": nodeIds(site).website },
-    dateModified: page.lastUpdated,
+    dateModified: schemaDate(site, page.lastUpdated),
     ...(options.hasBreadcrumb === true ? { breadcrumb: { "@id": PAGE_NODE_ID.breadcrumb(meta.canonical) } } : {}),
     ...(options.primaryImage === true ? { primaryImageOfPage: { "@id": PAGE_NODE_ID.primaryImage(meta.canonical) } } : {}),
     ...(options.about && options.about.length > 0 ? { about: entityNodes(options.about) } : {}),
@@ -172,8 +176,8 @@ export function articleNode(site: SiteConfig, page: SitePage, meta: RouteMeta): 
     headline: page.title,
     description: meta.description,
     mainEntityOfPage: { "@id": PAGE_NODE_ID.webpage(meta.canonical) },
-    dateModified: page.lastUpdated,
-    datePublished: page.published ?? page.lastUpdated,
+    dateModified: schemaDate(site, page.lastUpdated),
+    datePublished: schemaDate(site, page.published ?? page.lastUpdated),
     author: { "@id": nodeIds(site).author },
     publisher: { "@id": nodeIds(site).organization },
     image: meta.ogImage,

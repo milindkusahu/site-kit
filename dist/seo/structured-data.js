@@ -55,6 +55,9 @@ export function authorNode(site) {
 function entityNodes(entities) {
     return entities.map((e) => ({ "@type": "Thing", name: e.name, ...(e.sameAs ? { sameAs: e.sameAs } : {}) }));
 }
+function schemaDate(site, day) {
+    return site.utcOffset === undefined ? day : `${day}T00:00:00${site.utcOffset}`;
+}
 export function webPageNode(site, page, meta, options = {}) {
     return {
         "@type": PAGE_TYPE[page.type] ?? "WebPage",
@@ -64,7 +67,7 @@ export function webPageNode(site, page, meta, options = {}) {
         description: meta.description,
         inLanguage: meta.locale,
         isPartOf: { "@id": nodeIds(site).website },
-        dateModified: page.lastUpdated,
+        dateModified: schemaDate(site, page.lastUpdated),
         ...(options.hasBreadcrumb === true ? { breadcrumb: { "@id": PAGE_NODE_ID.breadcrumb(meta.canonical) } } : {}),
         ...(options.primaryImage === true ? { primaryImageOfPage: { "@id": PAGE_NODE_ID.primaryImage(meta.canonical) } } : {}),
         ...(options.about && options.about.length > 0 ? { about: entityNodes(options.about) } : {}),
@@ -145,8 +148,8 @@ export function articleNode(site, page, meta) {
         headline: page.title,
         description: meta.description,
         mainEntityOfPage: { "@id": PAGE_NODE_ID.webpage(meta.canonical) },
-        dateModified: page.lastUpdated,
-        datePublished: page.published ?? page.lastUpdated,
+        dateModified: schemaDate(site, page.lastUpdated),
+        datePublished: schemaDate(site, page.published ?? page.lastUpdated),
         author: { "@id": nodeIds(site).author },
         publisher: { "@id": nodeIds(site).organization },
         image: meta.ogImage,

@@ -86,6 +86,14 @@ describe("createSeo", () => {
     expect(seo.article("/h/")).toMatchObject({ datePublished: "2026-11-22", dateModified: "2026-11-22" });
   });
 
+  it("gives the schema's dates a time and the site's offset only when the site names one", () => {
+    const pages = [page("/", { type: "home" }), page("/g/", { type: "howto", published: "2026-01-05" })];
+    const dated = createSeo({ ...site, utcOffset: "+05:30" }, pages);
+    expect(dated.article("/g/")).toMatchObject({ datePublished: "2026-01-05T00:00:00+05:30", dateModified: "2026-11-22T00:00:00+05:30" });
+    const graph = JSON.stringify(dated.graph("/g/"));
+    expect(graph).toContain('"dateModified":"2026-11-22T00:00:00+05:30"');
+  });
+
   it("reports a published date that is malformed or after lastUpdated", () => {
     const seo = createSeo(site, [page("/", { type: "home" }), page("/a/", { published: "5 Jan 2026" }), page("/b/", { published: "2027-01-01" }), page("/c/", { published: "2026-02-31" }), page("/d/", { published: "2026-13-01" })]);
     const problems = seo.problems().join("\n");
