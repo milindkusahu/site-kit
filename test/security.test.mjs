@@ -134,6 +134,15 @@ describe("security headers", () => {
     expect(problems).toContain("Cross-Origin-Embedder-Policy");
   });
 
+  it("accepts the embedder policy on a page that holds the tool, and nothing else there", () => {
+    const headers = asHeaders(securityHeaders());
+    headers.set("cross-origin-embedder-policy", "require-corp");
+    expect(headerProblems(headers, { holdsTool: true })).toEqual([]);
+    expect(headerProblems(headers)).toHaveLength(1);
+    headers.delete("referrer-policy");
+    expect(headerProblems(headers, { holdsTool: true })).toEqual(["Missing referrer-policy header."]);
+  });
+
   it("points agents at llms.txt with a Link header on every path", () => {
     const link = securityHeaders().find((h) => h.key === "Link")?.value ?? "";
     expect(link).toContain('</llms.txt>; rel="describedby"; type="text/markdown"');

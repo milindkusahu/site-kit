@@ -68,7 +68,7 @@ export function headersFile(options = {}) {
 
 export const REQUIRED_HEADERS = ["content-security-policy", "strict-transport-security", "x-content-type-options", "referrer-policy", "permissions-policy"];
 
-export function headerProblems(headers) {
+export function headerProblems(headers, { holdsTool = false } = {}) {
   const get = (name) => headers.get(name) ?? "";
   const problems = REQUIRED_HEADERS.filter((h) => !get(h)).map((h) => `Missing ${h} header.`);
   const policy = get("content-security-policy");
@@ -77,6 +77,6 @@ export function headerProblems(headers) {
     if (/script-src[^;]*\*(\s|;|$)/.test(policy)) problems.push("CSP script-src allows any origin (*).");
   }
   if (get("x-content-type-options") && get("x-content-type-options") !== "nosniff") problems.push("X-Content-Type-Options must be nosniff.");
-  if (get("cross-origin-embedder-policy")) problems.push("Cross-Origin-Embedder-Policy is set site-wide; it blocks ad iframes. Set it only on pages that need it.");
+  if (get("cross-origin-embedder-policy") && !holdsTool) problems.push("Cross-Origin-Embedder-Policy is set on a page without the tool; it blocks ad iframes. Set it only on pages that hold the tool ([data-tool]).");
   return problems;
 }

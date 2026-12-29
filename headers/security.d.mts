@@ -2,7 +2,8 @@
 export type HeaderOptions = { dev?: boolean; ads?: string; analytics?: boolean; agentLinks?: boolean; wasm?: boolean; scriptHashes?: readonly string[]; frames?: readonly string[] };
 export function securityHeaders(options?: HeaderOptions): { key: string; value: string }[];
 export function headersFile(options?: HeaderOptions): string;
-export function headerProblems(headers: Headers): string[];
+/** holdsTool: the page has a [data-tool], so it may send Cross-Origin-Embedder-Policy (threaded WebAssembly needs it). */
+export function headerProblems(headers: Headers, options?: { holdsTool?: boolean }): string[];
 export const REQUIRED_HEADERS: string[];
 /** `sha256-...` of every inline executable script in an HTML document (not src=, JSON-LD, JSON or speculation rules), sorted and unique. */
 export function inlineScriptHashes(html: string): string[];

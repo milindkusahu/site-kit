@@ -182,10 +182,15 @@ function checkSitemapAndOrphans(ctx, pages, inbound) {
   }
 }
 
-async function checkSecurityHeaders(ctx) {
+// Threaded WebAssembly runs only on a page that sends COEP, so a page that holds the tool may (Milind, 2026-12-29, bgremoverbulk.com: two photos take 8.5 s with it and 31.5 s without).
+// Every other page is looked at too: the home page is often the tool, and would no longer give a site-wide header away.
+export async function checkSecurityHeaders(ctx, pages) {
   const home = new URL("/", ctx.base).href;
   const res = await fetchRaw(home);
-  for (const message of headerProblems(res.headers)) ctx.fail("tech/security-headers", home, message);
+  const holdsTool = (root) => root.querySelector("[data-tool]") !== null;
+  for (const message of headerProblems(res.headers, { holdsTool: holdsTool(parsePage(res.body).root) })) ctx.fail("tech/security-headers", home, message);
+  const isolated = pages.filter((p) => p.url !== home && p.headers.get("cross-origin-embedder-policy") && !holdsTool(p.root));
+  if (isolated.length > 0) ctx.fail("tech/security-headers", isolated[0].url, `Cross-Origin-Embedder-Policy is set on ${isolated.length} page(s) without the tool; it blocks ad iframes. Set it only on pages that hold the tool ([data-tool]).`);
 }
 
 async function checkLaunchFiles(ctx, pages) {
@@ -263,7 +268,7 @@ export async function runAudit(base, options = {}) {
   await checkFaviconIco(ctx);
   await checkSvgFavicon(ctx);
   await checkShareImages(ctx, pages);
-  await checkSecurityHeaders(ctx);
+  await checkSecurityHeaders(ctx, pages);
   if (ctx.launch) {
     await checkLaunchFiles(ctx, pages);
     await checkIndexNowKey(ctx, root);
