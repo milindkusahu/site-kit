@@ -1,6 +1,8 @@
 # The Markdown copies' tool note in the page's own language
 
-Asked for by quickvideocutter_com, 2026-12-29 (plan-judge there, `2026-12-29-scope-4`: "Plan a note per language in site-kit"). Not built yet.
+Asked for by quickvideocutter_com, 2026-12-29 (plan-judge there, `2026-12-29-scope-4`: "Plan a note per language in site-kit").
+
+**Built 2026-12-30** in 3.16.0 (parts 1 to 4). Part 5, the three notes in quickvideocutter_com, is an Open item in that repo's `docs/PROGRESS.md`, done with its bump.
 
 ## What each site is
 
