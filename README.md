@@ -153,6 +153,8 @@ A page in more than one language sets `locale` (when it isn't `SITE.defaultLocal
 
 ### Sites without trailing slashes (1.28.0+)
 
+A site with translations or more than about 200 pages serves a sitemap index (3.13.0+). `createSitemapIndex(SITE, SITE_PAGES, nameOf)` from `@milindkusahu/site-kit/seo/sitemap-index` groups the indexable pages by the name you give each one (`({ locale }) => locale ?? "en"`): `names()` lists the groups, `child(name)` is the XML for `/<name>-sitemap.xml`, `index()` the XML for `/sitemap_index.xml` (`SITEMAP_INDEX`), and `robots()` the `robots.txt` that names the index. Serve `index()` at `/sitemap.xml` too, because the audit and the deploy check start there.
+
 A site whose live URLs have no trailing slash (`/about`, not `/about/`) sets `trailingSlash: false` in `SITE`. Canonicals, hreflang, the sitemap, `llms.txt`, breadcrumbs and schema URLs then drop the slash (the home stays `https://example.com/`), and `seo.problems()` asks for slash-less paths in `SITE_PAGES`. Leave it out and nothing changes.
 
 The audit's `tech/schema` (1.28.1+) treats a locale home (a page whose `x-default` alternate is `/`) as a home, so it needs no BreadcrumbList. The audit's `tech/hreflang` (1.28.0+) fetches an alternate the crawl didn't reach (a sitemap that lists only the default locale, with no `<a>` to the others) before calling it one-way.
