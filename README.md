@@ -291,13 +291,14 @@ Agents that send `Accept: text/markdown` get each page as Markdown, and browsers
    "assets": {
      "directory": "./dist",
      "binding": "ASSETS",
-     "run_worker_first": ["/*", "!/_astro/*", "!/images/*", "!/og/*", "!/icons/*", "!/fonts/*"],
+     "run_worker_first": ["/", "/a*", "/b*", "/c*", "/d*", "/e*", "/f*", "/g*", "/h*", "/i*", "/j*", "/k*", "/l*", "/m*", "/n*", "/o*", "/p*", "/q*", "/r*", "/s*", "/t*", "/u*", "/v*", "/w*", "/x*", "/y*", "/z*", "!/images/*", "!/og/*", "!/icons/*", "!/fonts/*"],
      "html_handling": "auto-trailing-slash",
-     "not_found_handling": "404-page"
+     "not_found_handling": "none"
    }
    ```
 
    List every folder that holds only static files as a `!/folder/*` pattern. Those requests skip the Worker and stay free.
+   No pattern may match `/_astro/`, not even `!/_astro/*` (3.17.0+): only an address that no pattern matches falls through to the Worker when its file is missing, and `"/*"` matches everything, so the list names each first letter a page address can have (add digits or other letters if a page starts with one). With `"not_found_handling": "none"` the Worker then answers a missing file with the site's `404.html`, status 404 and `Cache-Control: no-store`. With `"!/_astro/*"` or `"404-page"` the assets answer it, with the year of caching `_headers` gives that folder: a stylesheet asked for while a deploy spreads is then a 404 a browser may keep for a year. Files that exist still skip the Worker; only the misses count. Checked under `wrangler dev` 4.165 on 2026-12-30.
 3. Test it under `wrangler dev`: add a spec to `verify/` with
    `import { markdownTests } from "@milindkusahu/site-kit/playwright/markdown";` and
    `markdownTests({ path: "/a-tool-page/", heading: /^# .+$/m });`

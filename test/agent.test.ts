@@ -77,6 +77,60 @@ describe("markdown negotiation", () => {
   });
 });
 
+const YEAR = "public, max-age=31536000, immutable";
+
+/** Cloudflare's assets with `not_found_handling` "none" (an empty 404) or "404-page" (the page), and `_headers` on both. */
+function site(missing: { body: string | null; type?: string }, notFoundAt: "/404.html" | "/404/" = "/404/"): AssetsEnv {
+  const page = () => new Response("<h1>Page not found</h1>", { headers: { "Content-Type": HTML, "X-Frame-Options": "DENY" } });
+  return {
+    ASSETS: {
+      fetch: async (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === notFoundAt) return page();
+        if (pathname === "/404.html") return new Response(null, { status: 307, headers: { Location: notFoundAt } });
+        if (pathname === "/_astro/app.css") return new Response("a{}", { headers: { "Content-Type": "text/css", "Cache-Control": YEAR } });
+        return new Response(missing.body, { status: 404, headers: { "Cache-Control": YEAR, ...(missing.type === undefined ? {} : { "Content-Type": missing.type }) } });
+      },
+    },
+  };
+}
+
+describe("a missing address", () => {
+  const ask = (path: string, env: AssetsEnv, method = "GET") => handle(new Request(`https://x.example${path}`, { method }), env);
+  const EMPTY = { body: null };
+
+  it("is never cached, so a stylesheet a deploy is still spreading isn't a 404 for a year", async () => {
+    for (const env of [site(EMPTY), site({ body: "<h1>Not found</h1>", type: HTML })]) {
+      const res = await ask("/_astro/gone.css", env);
+      expect(res.status).toBe(404);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+  });
+
+  it("shows the site's own 404 page, with its headers, however the assets name it", async () => {
+    for (const at of ["/404/", "/404.html"] as const) {
+      const res = await ask("/nowhere/", site(EMPTY, at));
+      expect(res.status).toBe(404);
+      expect(res.headers.get("location")).toBeNull();
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
+      expect(await res.text()).toBe("<h1>Page not found</h1>");
+    }
+  });
+
+  it("stays a 404 on a site without a 404 page", async () => {
+    const env: AssetsEnv = { ASSETS: { fetch: async () => new Response(null, { status: 404 }) } };
+    const res = await ask("/nowhere/", env);
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("leaves a file that exists cached for a year", async () => {
+    const res = await ask("/_astro/app.css", site(EMPTY));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe(YEAR);
+  });
+});
+
 describe("markdown Worker", () => {
   it("serves the markdown copy to an agent, with Vary: Accept", async () => {
     const res = await get("/tool/", "text/markdown");
