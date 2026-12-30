@@ -1,6 +1,7 @@
 const VERSION = "v3";
 const PAGES = `pages-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
+const OWN_CACHE = /^(?:pages|assets)-v\d+$/;
 const OFFLINE = "/offline/";
 const IMPORTED = /\b(?:from|import)\s*["']([./][\w./-]*\.js)["']/g;
 const LOCAL_FILE = /["\s](\/[\w./-]+\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico))(?=["\s])/g;
@@ -44,11 +45,12 @@ self.addEventListener("install", (event) => {
   );
 });
 
+// A site keeps caches of its own on the same origin (a tool's AI model, 135 MB): only this worker's older ones go.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== PAGES && k !== ASSETS).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => OWN_CACHE.test(k) && k !== PAGES && k !== ASSETS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

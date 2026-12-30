@@ -45,6 +45,27 @@ async function sendMessage(data, url, respond, scripts = {}) {
   return { added, saved: [...saved.keys()] };
 }
 
+async function activate(names) {
+  const kept = new Set(names);
+  const listeners = {};
+  const caches = { keys: async () => [...kept], delete: async (name) => kept.delete(name) };
+  const self = { location: { origin: ORIGIN, href: `${ORIGIN}/sw.js` }, addEventListener: (type, fn) => void (listeners[type] = fn), clients: { claim() {} } };
+  vm.runInNewContext(source, { self, caches, URL, Promise });
+  let work;
+  listeners.activate({ waitUntil: (p) => void (work = p) });
+  await work;
+  return [...kept];
+}
+
+describe("a new version", () => {
+  const own = /const VERSION = "(v\d+)"/.exec(source)[1];
+
+  it("deletes its own older caches and keeps the ones the site made", async () => {
+    const site = ["background-model", "pages-of-the-album", "my-assets-v1"];
+    expect(await activate(["pages-v1", "assets-v2", `pages-${own}`, `assets-${own}`, ...site])).toEqual([`pages-${own}`, `assets-${own}`, ...site]);
+  });
+});
+
 describe("the first page of a first visit", () => {
   const html = '<link href="/_astro/a.css"><img src="/i/b.webp" srcset="/i/b-640.webp 640w, /i/b.webp 1120w"><meta content="https://site.example/og/c.png"><a href="/kontak/">';
 
