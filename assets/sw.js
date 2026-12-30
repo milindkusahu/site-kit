@@ -3,8 +3,8 @@ const PAGES = `pages-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 const OWN_CACHE = /^(?:pages|assets)-v\d+$/;
 const OFFLINE = "/offline/";
-const IMPORTED = /\b(?:from|import)\s*["']([./][\w./-]*\.js)["']/g;
-const LOCAL_FILE = /["\s](\/[\w./-]+\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico))(?=["\s])/g;
+const IMPORTED = /\b(?:from|import)\s*["']([./][\w./-]*\.m?js)["']/g;
+const LOCAL_FILE = /["\s](\/[\w./-]+\.(?:m?js|css|woff2?|png|jpe?g|webp|avif|svg|ico))(?=["\s])/g;
 
 // A site with an offline page per language (/de/offline/) registers /sw.js?languages=de,ar. Without it there is one page.
 const LANGUAGES = (new URL(self.location.href).searchParams.get("languages") ?? "").split(",").filter(Boolean);
@@ -111,7 +111,7 @@ async function saveFile(assets, file, seen) {
   if (seen.has(file)) return;
   seen.add(file);
   await assets.add(file);
-  if (!file.endsWith(".js")) return;
+  if (!/\.m?js$/.test(file)) return;
   const script = await (await assets.match(file)).text();
   const imports = Array.from(script.matchAll(IMPORTED), (match) => new URL(match[1], `${self.location.origin}${file}`).pathname);
   await Promise.allSettled(imports.map((next) => saveFile(assets, next, seen)));
@@ -144,5 +144,5 @@ self.addEventListener("fetch", (event) => {
     if (LANGUAGES.length > 0) event.waitUntil(keepOfflinePage(url.pathname));
     return;
   }
-  if (/\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico)$/.test(url.pathname)) event.respondWith(staleWhileRevalidate(event));
+  if (/\.(?:m?js|css|woff2?|png|jpe?g|webp|avif|svg|ico)$/.test(url.pathname)) event.respondWith(staleWhileRevalidate(event));
 });

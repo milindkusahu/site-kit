@@ -81,10 +81,10 @@ describe("the first page of a first visit", () => {
       "/_astro/app.1-a.js": 'import{a as b}from"./units.B_x4-.js";import"./side.js";import x from \'/_astro/deep/x.js\';const heavy=()=>import("./heavy.js");',
       "/_astro/menu.js": 'import{c}from"./units.B_x4-.js";',
       "/_astro/units.B_x4-.js": 'import{d}from"./app.1-a.js";export{d}from"./last.js";',
-      "/_astro/deep/x.js": 'import"../up.js";',
+      "/_astro/deep/x.js": 'import"../up.js";import"/engine/glue.mjs";',
     };
     const { added } = await sendMessage("save-page", `${ORIGIN}/tool/`, () => new Response(page), scripts);
-    expect(added.toSorted()).toEqual(["app.1-a.js", "deep/x.js", "last.js", "menu.js", "side.js", "units.B_x4-.js", "up.js"].map((file) => `/_astro/${file}`));
+    expect(added.toSorted()).toEqual(["app.1-a.js", "deep/x.js", "last.js", "menu.js", "side.js", "units.B_x4-.js", "up.js"].map((file) => `/_astro/${file}`).concat("/engine/glue.mjs"));
   });
 
   it("isn't saved when it is an error page, the network fails or the message is another one", async () => {
@@ -112,6 +112,14 @@ describe("service worker", () => {
     expect(await get("/_astro/app.js")).toBe(200);
     up = false;
     expect(await get("/_astro/app.js")).toBe(200);
+  });
+
+  it("keeps a module named .mjs, so a tool's engine loads offline too", async () => {
+    let online = true;
+    const get = worker(() => (online ? new Response("export {}") : Promise.reject(new TypeError("offline"))));
+    await get("/engine/runtime.min.mjs");
+    online = false;
+    expect(await get("/engine/runtime.min.mjs")).toBe(200);
   });
 
   it("falls back to the last good page, not a cached error page, when offline", async () => {
