@@ -129,13 +129,13 @@ const PROD = "https://example.com";
 const TODAY = "2026-12-27";
 const RECORD = { path: "/crop/", query: "crop photo", position: 4.2, impressions: 900, clicks: 40, from: "2026-11-27", to: "2026-12-24", readOn: "2026-12-20", words: 700 };
 
-function length({ words = 700, at = "/crop/", type = "tool", brief = { path: "/crop/", primaryQuery: "crop photo", maxWords: 500 }, records = [], limits, today = TODAY }) {
+function length({ words = 700, at = "/crop/", type = "tool", brief = { path: "/crop/", primaryQuery: "crop photo", maxWords: 500 }, records = [], unranked, limits, today = TODAY }) {
   const text = Array.from({ length: words }, (_, i) => `word${i}`).join(" ");
   const parsed = parsePage(`<!doctype html><html lang="en"><body><main data-page-type="${type}"><p>${text}</p></main></body></html>`);
   const page = { url: `${PROD}${at}`, ...parsed, type, isContent: true, copy: { text, words } };
   const problems = [];
   const ctx = { fail: (rule, url, message) => problems.push({ rule, message }), mapper: { pathOf: (u) => new URL(u).pathname, isInternal: () => true } };
-  checkLeanContent(ctx, [page], new Map(brief ? [[brief.path, brief]] : []), { limits, records, today });
+  checkLeanContent(ctx, [page], new Map(brief ? [[brief.path, brief]] : []), { limits, records, unranked, today });
   return problems.filter((p) => p.rule === "content/tool-length").map((p) => p.message).join();
 }
 
@@ -169,6 +169,36 @@ describe("content/tool-length: a page in the top 10 keeps its text", () => {
   it("does not cover a translation of the page, which keeps the 1,000 words it had", () => {
     expect(length({ records: [RECORD], at: "/es/crop/", words: 1000 })).toBe("");
     expect(length({ records: [RECORD], at: "/es/crop/", words: 1001 })).toContain("the limit is 1000");
+  });
+});
+
+describe("site-kit audit: a page whose place isn't known yet waits at the words it has", () => {
+  const READING = { path: "/crop/", query: "crop photo", impressions: 12, from: "2026-11-27", to: "2026-12-24", readOn: TODAY, words: 700 };
+  const waits = (change = {}, page = {}) => length({ unranked: [{ ...READING, ...change }], ...page });
+
+  it("passes over the limit, up to the words it had, also with no impressions at all", () => {
+    expect(waits()).toBe("");
+    expect(waits({ impressions: 0 })).toBe("");
+    expect(waits({}, { words: 701 })).toContain("grew");
+  });
+
+  it("fails without a reading, and with one for another page or query", () => {
+    expect(length({})).toContain("the limit is 500");
+    expect(waits({ path: "/other/" })).toContain("the limit is 500");
+    expect(waits({ query: "photo editor" })).toContain("another query");
+  });
+
+  it("refuses a reading that shows enough to place the page, or isn't whole", () => {
+    for (const change of [{ impressions: 30 }, { impressions: undefined }, { impressions: -1 }, { words: undefined }, { readOn: undefined }, { readOn: "2099-01-01" }]) expect(waits(change)).toContain("can't be used");
+  });
+
+  it("runs out after 60 days", () => {
+    expect(waits({ readOn: "2026-10-28" }, { today: "2026-12-27" })).toBe("");
+    expect(waits({ readOn: "2026-10-28" }, { today: "2026-12-28" })).toContain("ran out");
+  });
+
+  it("never outranks a record that says the page lost its place", () => {
+    expect(waits({}, { records: [{ ...RECORD, position: 25 }] })).toContain("lost its place");
   });
 });
 

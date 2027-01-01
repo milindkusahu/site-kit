@@ -55,7 +55,8 @@ function loadPlan(root, override) {
 // The word limits of pages without a brief, and the proof that a page may stay over its limit (3.9.0).
 function loadText(root) {
   const read = (file) => (existsSync(path.join(root, file)) ? readJson(path.join(root, file)) : {});
-  return { limits: arr(read(TEXT_LIMITS_FILE).pages), records: arr(read(RANK_RECORDS_FILE).records), today: new Date().toISOString().slice(0, 10) };
+  const places = read(RANK_RECORDS_FILE);
+  return { limits: arr(read(TEXT_LIMITS_FILE).pages), records: arr(places.records), unranked: arr(places.unranked), today: new Date().toISOString().slice(0, 10) };
 }
 
 function linksOf(page, mapper) {
